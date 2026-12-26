@@ -102,7 +102,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('mode', choices=['addr', 'off', 'dis', 'find', 'callers'])
     ap.add_argument('values', nargs='+')
-    ap.add_argument('--old', default=str(pb.DT / 'out' / 'staging4'))
+    ap.add_argument('--old', default=pb.default_old())
     ap.add_argument('--cache', default=None)
     ap.add_argument('--game', default=None)
     a = ap.parse_args()

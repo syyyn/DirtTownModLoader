@@ -3,7 +3,7 @@
 
 Uses DT_Scanner (set DT_SCANNER, default C:\\Users\\syyyn\\IdeaProjects\\DT_Scanner) for the disassembly,
 function matching and alignment. Needs:
-  --old   a DumpBlocks dump of the known build's exe (default <DT_SCANNER>/out/staging4)
+  --old   a DumpBlocks dump of the known build's exe (default <DT_SCANNER>/builds/staging4/blocks)
   --from  the loader's id of that build (default c0b48cb517ec; must match the dump)
 The installed game (Steam, or --game / DT_GAME_DIR) is the target.
 
@@ -24,6 +24,14 @@ sys.path.insert(0, str(DT))
 from dtkit import code, compat, port  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def default_old():
+    """The dump of the known build's exe. DT_Scanner moved it from out/staging4 to builds/staging4/blocks."""
+    for p in (DT / 'builds' / 'staging4' / 'blocks', DT / 'out' / 'staging4'):
+        if (p / 'blocks.txt').exists():
+            return str(p)
+    return str(DT / 'builds' / 'staging4' / 'blocks')
 SRC = ROOT / "src"
 
 LIGHT_NAMES = ['id', 'size', 'springs', 'springCall1', 'springCall2', 'drawItem', 'hudSite', 'hudFn', 'lateSite', 'lateFn',
@@ -388,7 +396,7 @@ def apply_overrides(by, section, newid):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument('--old', default=str(DT / 'out' / 'staging4'))
+    ap.add_argument('--old', default=default_old())
     ap.add_argument('--from', dest='frm', default='c0b48cb517ec')
     ap.add_argument('--cache', default=None, help='match.pkl for old -> installed (default <old>/match.pkl)')
     ap.add_argument('--game', default=None)
