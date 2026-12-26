@@ -1,0 +1,26 @@
+{
+  "_about": "Values the automatic port could not get, found by hand with DT_Scanner. port_build.py applies them and keeps the evidence in the report. 'addr' is a function address, 'via' is [pointer offset in the site, field offset in its object].",
+  "from": "c0b48cb517ec",
+  "Build": {
+    "sendcheck": {
+      "addr": "0xDDC440",
+      "evidence": "Same arguments (site, player, machine) and the same first check (machine list at +0x117f0/+0x117f8). Its callees map from the old function's callees (cdd6d0->cd0110, ca5360->caa340, a7d070->a94740); the third helper was inlined. Prologue is 8 pushes + sub rsp,0x58, the same as the loader's 778e entry. It references the reason strings 'someone is driving it', 'put its bucket back on first' and the others. The sibling 0xDDF750 shares callees but starts with different checks."
+    },
+    "setfind": {
+      "addr": "0xF90090",
+      "evidence": "std::set<std::string>::find, three byte-identical copies in both builds (old c91d60/ebd8e0/12c8ab0, new f90090/ea9420/12e7af0). Callers map one to one: old caller 0xcf3280 -> new 0xf95990, which calls f90090 only. Identical code, so any copy works on any string set."
+    },
+    "gameOrder": {
+      "addr": "0xF8F3B0",
+      "evidence": "Shares 8 of 10 mapped callees with the old function (the next best candidate shares 6). Same shape: copies the request's two strings and ints, sets a flag, stores 0xffffffff. Its tick read is +0x1299c, the offset DT_Scanner maps from 0x14e44."
+    },
+    "order": {
+      "via": [ "0xDFD0", "0x50" ],
+      "evidence": "The new gameOrder loads the order object from [site+0xdfd0] and tests byte [object+0x50] first, where the old one tested [site+0xfb98] with the record starting at 0xfb48 (0xfb98-0xfb48 = 0x50). Same as 778e: Via(0xE050, 0x50), shifted -0x80 like the other site fields."
+    },
+    "owned": {
+      "via": [ "0xDFD8", "0x0" ],
+      "evidence": "Old functions that use +0xfbb0 map to new functions that use 0xdfd8, including own (cebff0 -> d66130). 778e has Via(0xE058, 0); 0xE058-0x80 = 0xDFD8, the same shift as mach, seat, player, walkers, control, avatars, state, owner and the order pointer."
+    }
+  }
+}

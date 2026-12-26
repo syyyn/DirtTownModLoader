@@ -11,6 +11,7 @@ Output: build/port/<id>/kLight.txt, Build.txt, report.txt. Nothing in src/ is ch
 Every value carries a confidence. Anything not HIGH needs a look before it ships.
 """
 import argparse
+import json
 import os
 import re
 import struct
@@ -47,7 +48,7 @@ BUILD_NAMES = ['id'] + BUILD_OFFS + BUILD_ADDRS + ['h:' + n for n in BUILD_HEX] 
 
 DRAFT = ('// DRAFT from tools/port_build.py. Not verified in the game. Fields still at their old value are ones the tool could\n'
          '// not match (kept on purpose, the loader refuses them). Read report.txt before using this.\n')
-TOKEN = re.compile(r'//[^\n]*|"(?:[^"\\]|\\.)*"|0x[0-9A-Fa-f]+|\b\d+\b|nullptr|\btrue\b|\bfalse\b')
+TOKEN = re.compile(r'//[^\n]*|site_field::Via\([^)]*\)|"(?:[^"\\]|\\.)*"|0x[0-9A-Fa-f]+|\b\d+\b|nullptr|\btrue\b|\bfalse\b')
 
 
 def block(text, start):
@@ -83,6 +84,9 @@ def val(t):
         return t[1:-1]
     if t in ('nullptr', 'true', 'false'):
         return t
+    if t.startswith('site_field::Via'):
+        a, b = re.findall(r'0x[0-9A-Fa-f]+|\b\d+\b', t)
+        return (int(a, 0), int(b, 0))
     return int(t, 16) if t.lower().startswith('0x') else int(t)
 
 
@@ -309,9 +313,8 @@ def fix_bytes(P, it, addr_item, length_bytes):
                 it.new = new_hex
                 same = new_hex == old_hex.lower()
                 it.how = 'read at new %#x%+d: %s' % (addr_item.new, k, 'identical to the old build' if same else 'differs from the old build')
-                it.conf = addr_item.conf if same or addr_item.conf == 'HIGH' else 'LOW'
-                if not same:
-                    it.conf = 'MEDIUM' if addr_item.conf == 'HIGH' else 'LOW'
+                trusted = addr_item.conf in ('HIGH', 'MANUAL')
+                it.conf = addr_item.conf if same else ('MEDIUM' if trusted else 'LOW')
                 return
         except Exception:
             continue
@@ -322,7 +325,9 @@ def render(text, items, newid, new_name=None):
     out, last = [], 0
     for it in items:
         out.append(text[last:it.start])
-        if isinstance(it.new, str) and it.raw.startswith('"'):
+        if isinstance(it.new, tuple):
+            out.append('site_field::Via(0x%X, 0x%X)' % it.new)
+        elif isinstance(it.new, str) and it.raw.startswith('"'):
             out.append('"%s"' % it.new)
         elif isinstance(it.new, int) and it.raw.lower().startswith('0x'):
             out.append('0x%X' % it.new)
@@ -341,12 +346,53 @@ def build_items(text, o, c, names):
     return [Item(n, s, e, t) for n, (s, e, t) in zip(names, toks)]
 
 
+def cross_check_ref(kb, by, ref_id):
+    """The same function keeps (almost) the same first bytes across builds. Compare the new prologues with a newer known build."""
+    rn = 'k' + ref_id[0].upper() + ref_id[1:4]
+    key = 'const Build %s = {' % rn
+    if key not in kb:
+        return
+    o, c = block(kb, kb.index(key))
+    ref = {it.name: it for it in build_items(kb, o, c, BUILD_NAMES)}
+    for n in BUILD_HEX:
+        it, r = by.get('h:' + n), ref.get('h:' + n)
+        if not it or not r or not isinstance(it.new, str) or not isinstance(r.old, str):
+            continue
+        same = it.new[:24] == r.old[:24]
+        it.how += ' | first 12 bytes %s %s' % ('equal to' if same else 'differ from', rn)
+        if same and it.conf in ('LOW', 'MEDIUM'):
+            it.conf = 'HIGH'
+        elif not same and it.conf == 'HIGH':
+            it.conf = 'MEDIUM'
+
+
+def apply_overrides(by, section, newid):
+    """Hand-found values (tools/port_overrides/<id>.json) replace what the automatic port could not get."""
+    path = ROOT / 'tools' / 'port_overrides' / (newid + '.json')
+    if not path.exists():
+        return []
+    data = json.loads(path.read_text(encoding='utf-8')).get(section, {})
+    applied = []
+    for name, o in data.items():
+        it = by.get(name)
+        if not it:
+            continue
+        if 'addr' in o:
+            it.new = int(o['addr'], 16)
+        elif 'via' in o:
+            it.new = (int(o['via'][0], 16), int(o['via'][1], 16))
+        it.conf, it.how, it.note, it.unmatched = 'MANUAL', 'override: ' + o['evidence'][:110] + '...', '', False
+        applied.append(name)
+    return applied
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('--old', default=str(DT / 'out' / 'staging4'))
     ap.add_argument('--from', dest='frm', default='c0b48cb517ec')
     ap.add_argument('--cache', default=None, help='match.pkl for old -> installed (default <old>/match.pkl)')
     ap.add_argument('--game', default=None)
+    ap.add_argument('--ref', default='778e4f870e24', help='a newer known build whose Build entry is used to cross-check the new prologues')
     ap.add_argument('--id', default=None, help='the new build id (default: from DT_Scanner dt_compat.json)')
     a = ap.parse_args()
 
@@ -410,10 +456,12 @@ def main():
             port_items(P, [it], offs=set(BUILD_OFFS))
         elif it.name in BUILD_ADDRS and it.old:
             port_addr(P, it)
+    apply_overrides(by, 'Build', newid)
     # the loader's own "is it a plain call" knowledge is not in the table: calls are checked where the old build agrees
     for it in items:
         if it.name.startswith('h:') and isinstance(it.old, str):
             fix_bytes(P, it, by[it.name[2:]], None)
+    cross_check_ref(kb, by, a.ref)
     by['id'].new, by['id'].how = newid, 'new build'
     newname = 'k' + newid[0].upper() + newid[1:4]
     text = render(kb, items, newid)
@@ -441,7 +489,7 @@ def describe(items):
         if it.name in ('id',) or (it.old == it.new and it.how == 'kept' and not it.note):
             continue
         o = '%#x' % it.old if isinstance(it.old, int) else str(it.old)[:24]
-        n = '%#x' % it.new if isinstance(it.new, int) else str(it.new)[:24]
+        n = '%#x' % it.new if isinstance(it.new, int) else ('Via(%#x, %#x)' % it.new if isinstance(it.new, tuple) else str(it.new)[:24])
         out.append('  %-6s %-13s %-26s -> %-26s %s%s' % (it.conf, it.name, o, n, it.how, ('  !! ' + it.note) if it.note else ''))
     return out
 
