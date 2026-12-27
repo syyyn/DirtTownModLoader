@@ -1303,7 +1303,8 @@ bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return false;
-}// water edits are off in a multiplayer session: tried on d92831bb5c11, a change the host's script queued was gone two
+}
+// water edits are off in a multiplayer session: tried on d92831bb5c11, a change the host's script queued was gone two
 // seconds later on the host's own game and never reached the other player, so a session handles water some other
 // way. Also off when this build's session flag was not found, since a session could not be told apart
 bool WaterSessionOff() { return !g_ss.online || Online(); }
