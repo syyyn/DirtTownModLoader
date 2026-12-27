@@ -102,6 +102,7 @@ with tempfile.TemporaryDirectory(dir=build,prefix='version-') as tmp:
                     assert 'tasks at site+0x40E8, state at site+0xAE8->0x1E0' in log, log
                     assert 'world.complete_job: game+0xE9C250, done records site+0xAE8->0x128' in log, log
                     assert 'world.remove: game+0xF8B510' in log, log
+                    assert 'terrain water: set depth game+0x8B78F0, depths at grid+0x1C8' in log, log
             if 'Dirt Town 0.2.0 778e4f870e24' in log:
                 assert 'not verified' not in log and 'not what was expected' not in log, log
                 assert 'catalog yes with 34 stock rows' in log, log

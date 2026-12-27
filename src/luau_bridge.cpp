@@ -1190,53 +1190,107 @@ bool ReadGrid(std::uintptr_t g, GridInfo* gi) {
     } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return gi->w && gi->h && gi->w <= 16384 && gi->h <= 16384 && gi->cell > 0.01f && gi->cell < 100.0f;
 }
-// ---- water: a depth in metres per ground cell, in a float array the grid points to (grid+0x1E0, indexed like the
-// terrain cells). The game's own writer SetWater(grid, cell, depth) queues a change; it drops writes once the grid
-// holds 0x20000 pending ones (the count is at grid+0x210); the loader stops at half of that, to leave room for the game's own. It is only on for the builds listed in FindWater; on any other
-// build terrain.water is nil and terrain.add_water / remove_water do nothing.
-std::uint32_t g_setWater = 0;
-const std::uint32_t kWaterArray = 0x1E0, kWaterPending = 0x210, kWaterBudget = 0x20000;
+// ---- water: a depth in metres per ground cell, in a float array the grid points to (indexed like the terrain cells).
+// The game's own writer SetWater(grid, cell, depth) queues a change, and drops writes once 0x20000 changes are queued;
+// the loader stops at half of that, to leave room for the game's own. Two layouts, each found by its bytes:
+// - Hash (8bc760ee0dcf, c0b48cb517ec, 778e4f870e24, b9b1e6c63227): depths at grid+0x1E0; the queued changes are a
+//   node hash with buckets at +0x1F8, the bucket count at +0x200 and the number of changes (64-bit) at +0x210
+// - Map (d92831bb5c11): depths at grid+0x1C8; the queued changes are an open-addressing map at +0x1E0 (keys at +0,
+//   count (32-bit) at +8, slots at +0x10, capacity at +0x18) with the values (floats) in a vector at +0x200. The game's
+//   own lookup Find(map, cell) gives the index into the values, or -1; it only reads
+// It is only on for the builds listed in FindWater; on any other build terrain.water is nil and terrain.add_water /
+// remove_water do nothing.
+enum class WaterKind { None, Hash, Map };
+WaterKind g_waterKind = WaterKind::None;
+std::uint32_t g_setWater = 0, g_waterDepths = 0, g_waterFind = 0;
+const std::uint32_t kWaterBudget = 0x20000;
 const double kWaterMax = 100.0;                            // metres: the most one call adds, and the most a cell is given
-// the water writer is found next to the cell writer (0x6B0 after it in b9b1e6c63227 and c0b48cb517ec) by its own
-// bytes: a prologue, the budget test (cmp rcx, 0x1ffff after mov rcx, [rcx + 0x210]), and the grid fields it uses
-// (+0x1F8 and +0x200 for the pending hash, +0x9C for the width, +0x1E0 for the depths, +0x1DC for the drop count).
-// Only for the builds listed here; on any other build, or when a byte is not there, water is off
 bool HasBytes(std::uint32_t at, std::uint32_t len, const char* b, std::size_t n) {
     for (std::uint32_t i = at; i + n <= at + len && i + n <= g_textHi; i++) if (!memcmp(g_ib + i, b, n)) return true;
     return false;
 }
+// the water writer is found after the cell writer (0x6B0 after it on the Hash builds, 0xCF0 on d92831bb5c11) by its
+// own bytes: its start up to the budget test, and the grid fields it uses. Only for the builds listed here
 void FindWater() {
-    static const std::uint8_t pro[] = { 0x41,0x56, 0x41,0x55, 0x41,0x54, 0x55, 0x57, 0x56, 0x53, 0x48,0x83,0xEC,0x40,
-                                        0x49,0x89,0xCA, 0x48,0x8B,0x89,0x10,0x02,0x00,0x00,
-                                        0x89,0xD6, 0x49,0x89,0xF1, 0x48,0x81,0xF9,0xFF,0xFF,0x01,0x00 };
-    static const char* builds[] = { "8bc760ee0dcf", "c0b48cb517ec", "778e4f870e24", "b9b1e6c63227" };
-    bool listed = false;
-    for (auto b : builds) if (g_api && g_api->game_id && !strcmp(g_api->game_id, b)) listed = true;
-    if (listed && g_getCell && g_setCell && !g_gridShift && g_gridOff) {
-        int hits = 0; std::uint32_t at = 0;
+    static const std::uint8_t hashPro[] = { 0x41,0x56, 0x41,0x55, 0x41,0x54, 0x55, 0x57, 0x56, 0x53, 0x48,0x83,0xEC,0x40,
+                                            0x49,0x89,0xCA, 0x48,0x8B,0x89,0x10,0x02,0x00,0x00,
+                                            0x89,0xD6, 0x49,0x89,0xF1, 0x48,0x81,0xF9,0xFF,0xFF,0x01,0x00 };
+    // push r14, rbp, rdi, rsi, rbx; sub rsp, 0x60; save xmm6/7; mov rbx, rcx; mov ecx, [rcx+0x1E8]; mov edi, edx;
+    // movups xmm6, xmm2; lea rbp, [rbx+0x1E0]; cmp ecx, 0x1ffff
+    static const std::uint8_t mapPro[] = { 0x41,0x56, 0x55, 0x57, 0x56, 0x53, 0x48,0x83,0xEC,0x60, 0x0F,0x11,0x74,0x24,0x40,
+                                           0x0F,0x11,0x7C,0x24,0x50, 0x48,0x89,0xCB, 0x8B,0x89,0xE8,0x01,0x00,0x00, 0x89,0xD7,
+                                           0x0F,0x10,0xF2, 0x48,0x8D,0xAB,0xE0,0x01,0x00,0x00, 0x81,0xF9,0xFF,0xFF,0x01,0x00 };
+    // the map lookup (no addresses in it, so the same bytes on any build that has it)
+    static const char kFind[] = "\x8B\x41\x08\x41\x89\xD0\x85\xC0\x74\x66\x8B\x41\x18\x4C\x8B\x51\x10\x44\x8D\x48\xFF\x89\xD0"
+                                "\x48\xBA\x15\x7C\x4A\x7F\xB9\x79\x37\x9E\x48\x0F\xAF\xC2\x48\x89\xC2\x48\xC1\xEA\x20\x48\x31\xC2"
+                                "\x44\x21\xCA\x89\xD0\x41\x8B\x04\x82\x85\xC0\x74\x34\x4C\x8B\x19";
+    static const char* hashBuilds[] = { "8bc760ee0dcf", "c0b48cb517ec", "778e4f870e24", "b9b1e6c63227", nullptr };
+    static const char* mapBuilds[] = { "d92831bb5c11", nullptr };
+    auto listed = [](const char* const* l) {
+        for (int i = 0; l[i]; i++) if (g_api && g_api->game_id && !strcmp(g_api->game_id, l[i])) return true;
+        return false;
+    };
+    auto scan = [](const std::uint8_t* pro, std::size_t n, std::uint32_t* at) {
+        int hits = 0;
         for (std::uint32_t i = g_setCell; i + 0x500 < g_textHi && i < g_setCell + 0x2000; i++)
-            if (g_ib[i] == 0x41 && !memcmp(g_ib + i, pro, sizeof pro)) { hits++; at = i; }
-        if (hits == 1 &&
+            if (g_ib[i] == pro[0] && !memcmp(g_ib + i, pro, n)) { hits++; *at = i; }
+        return hits == 1;
+    };
+    std::uint32_t at = 0;
+    if (g_getCell && g_setCell && !g_gridShift && g_gridOff) {
+        if (listed(hashBuilds) && scan(hashPro, sizeof hashPro, &at) &&
             HasBytes(at, 0x500, "\x4D\x8B\x82\x00\x02\x00\x00", 7) && HasBytes(at, 0x500, "\x49\x8B\x82\xF8\x01\x00\x00", 7) &&
             HasBytes(at, 0x500, "\x41\xF7\xB2\x9C\x00\x00\x00", 7) && HasBytes(at, 0x500, "\x49\x8B\x82\xE0\x01\x00\x00", 7) &&
-            HasBytes(at, 0x500, "\x41\x83\x82\xDC\x01\x00\x00\x01", 8))
-            g_setWater = at;
+            HasBytes(at, 0x500, "\x41\x83\x82\xDC\x01\x00\x00\x01", 8)) {
+            g_setWater = at; g_waterDepths = 0x1E0; g_waterKind = WaterKind::Hash;
+        } else if (listed(mapBuilds) && scan(mapPro, sizeof mapPro, &at) &&
+            HasBytes(at, 0x350, "\x48\x8B\x83\xC8\x01\x00\x00", 7) &&             // mov rax, [rbx+0x1C8]: the depths
+            HasBytes(at, 0x350, "\x48\x8B\x83\x00\x02\x00\x00", 7) &&             // mov rax, [rbx+0x200]: the values
+            HasBytes(at, 0x350, "\x83\x83\xC4\x01\x00\x00\x01", 7) &&             // add dword [rbx+0x1C4], 1: dropped
+            HasBytes(at, 0x350, "\xF7\xB3\x9C\x00\x00\x00", 6) &&                 // div dword [rbx+0x9C]: the width
+            g_ib[at + 0x34] == 0xE8) {                                            // call Find(map, cell) after the test
+            std::int32_t rel; memcpy(&rel, g_ib + at + 0x35, 4);
+            std::uint32_t f = at + 0x39 + rel;
+            if (f > g_textLo && f + sizeof kFind < g_textHi && !memcmp(g_ib + f, kFind, sizeof kFind - 1)) {
+                g_setWater = at; g_waterDepths = 0x1C8; g_waterFind = f; g_waterKind = WaterKind::Map;
+            }
+        }
     }
-    Log("luau: terrain water: set depth game+0x%X, depths at grid+0x%X%s", g_setWater, kWaterArray,
+    Log("luau: terrain water: set depth game+0x%X, depths at grid+0x%X%s", g_setWater, g_waterDepths,
         g_setWater ? "" : ": NOT found, terrain.water / add_water / remove_water are off");
 }
 bool WaterArray(std::uintptr_t g, float** a) {
-    __try { *a = *(float**)(g + kWaterArray); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+    if (!g_waterDepths) return false;
+    __try { *a = *(float**)(g + g_waterDepths); } __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
     return *a != nullptr;
 }
-// the change the writer has queued for a cell that the depth array does not show yet: the grid keeps them in a hash
-// at +0x1F8 (buckets, each holding the node before its first) with the bucket count at +0x200 and the number of
-// changes at +0x210; a node is { next at +0, cell (uint32) at +8, depth (float) at +0xC }, bucket = cell % count
+// how many changes the game has queued, or false when it cannot be read
+bool WaterQueued(std::uintptr_t g, std::uint64_t* n) {
+    __try {
+        if (g_waterKind == WaterKind::Hash) { *n = *(std::uint64_t*)(g + 0x210); return true; }
+        if (g_waterKind == WaterKind::Map) { *n = *(std::uint32_t*)(g + 0x1E8); return true; }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {}
+    return false;
+}
+// the change the writer has queued for a cell that the depth array does not show yet. Hash: a node is { next at +0,
+// cell (uint32) at +8, depth (float) at +0xC }, bucket = cell % count, each bucket holding the node before its first.
+// Map: the game's own Find
 bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
     __try {
+        if (g_waterKind == WaterKind::Map) {
+            if (!*(std::uint32_t*)(g + 0x1E8)) return false;
+            using FindFn = std::uint32_t (*)(std::uintptr_t, std::uint32_t);
+            std::uint32_t i = ((FindFn)(Base() + g_waterFind))(g + 0x1E0, cell);
+            if (i == 0xFFFFFFFFu) return false;
+            float* v = *(float**)(g + 0x200);
+            if (!v) return false;
+            *depth = v[i];
+            return true;
+        }
+        if (g_waterKind != WaterKind::Hash) return false;
         std::uint64_t nb = *(std::uint64_t*)(g + 0x200);
         std::uintptr_t* buckets = *(std::uintptr_t**)(g + 0x1F8);
-        if (!nb || !buckets || !*(std::uint64_t*)(g + kWaterPending)) return false;
+        if (!nb || !buckets || !*(std::uint64_t*)(g + 0x210)) return false;
         std::uint64_t b = cell % nb;
         std::uintptr_t prev = buckets[b];
         if (!prev) return false;
@@ -1249,8 +1303,7 @@ bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return false;
-}
-// the water over one cell, in metres, with a change the game has queued but not applied yet; false when
+}// the water over one cell, in metres, with a change the game has queued but not applied yet; false when
 // unsupported or the point is off the grid
 bool WaterAt(double x, double z, double* depth) {
     std::uintptr_t g; GridInfo gi; float* a;
@@ -1287,12 +1340,13 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
         if (px * px + pz * pz > radius * radius) continue;
         std::uint32_t idx = (std::uint32_t)iz * gi.w + (std::uint32_t)ix;
         __try {
-            if (*(std::uint64_t*)(g + kWaterPending) + 1 >= kWaterBudget / 2) {   // half of the game's list: the rest is left to its own changes
+            std::uint64_t queued = 0;
+            if (!WaterQueued(g, &queued) || queued + 1 >= kWaterBudget / 2) {   // half of the game's list: the rest is left to its own changes
                 if (!told) { told = true; Log("luau: terrain water: half of the game's edit budget is used, the rest of the edit was not made"); }
                 return total;
             }
-            float now = a[idx], queued;
-            if (WaterPending(g, idx, &queued)) now = queued;
+            float now = a[idx], pending;
+            if (WaterPending(g, idx, &pending)) now = pending;
             if (!std::isfinite(now) || now < 0) now = 0;
             if (add && now >= kWaterMax) continue;               // already at the limit: leave it, do not cut it down
             double want = add ? (std::min)(now + amount, kWaterMax) : (std::max)(0.0, now - amount);
