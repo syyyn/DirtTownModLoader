@@ -1192,7 +1192,7 @@ bool ReadGrid(std::uintptr_t g, GridInfo* gi) {
 }
 // ---- water: a depth in metres per ground cell, in a float array the grid points to (grid+0x1E0, indexed like the
 // terrain cells). The game's own writer SetWater(grid, cell, depth) queues a change; it drops writes once the grid
-// holds 0x20000 pending ones (the count is at grid+0x210). It is only on for the builds listed in FindWater; on any other
+// holds 0x20000 pending ones (the count is at grid+0x210); the loader stops at half of that, to leave room for the game's own. It is only on for the builds listed in FindWater; on any other
 // build terrain.water is nil and terrain.add_water / remove_water do nothing.
 std::uint32_t g_setWater = 0;
 const std::uint32_t kWaterArray = 0x1E0, kWaterPending = 0x210, kWaterBudget = 0x20000;
@@ -1287,8 +1287,8 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
         if (px * px + pz * pz > radius * radius) continue;
         std::uint32_t idx = (std::uint32_t)iz * gi.w + (std::uint32_t)ix;
         __try {
-            if (*(std::uint64_t*)(g + kWaterPending) + 1 >= kWaterBudget) {   // the game would drop it
-                if (!told) { told = true; Log("luau: terrain water: the game's edit budget is used up, the rest of the edit was not made"); }
+            if (*(std::uint64_t*)(g + kWaterPending) + 1 >= kWaterBudget / 2) {   // half of the game's list: the rest is left to its own changes
+                if (!told) { told = true; Log("luau: terrain water: half of the game's edit budget is used, the rest of the edit was not made"); }
                 return total;
             }
             float now = a[idx], queued;
