@@ -67,7 +67,7 @@ void MoveAfterRemove(){
     Put=[](uintptr_t,uint64_t i,uint64_t,const float* p,int){
         assert(i==2 && p[0]==10 && p[1]==20);++moves;return true;
     };
-    for (auto build : {&k2d4d, &k8bc7, &kC0b4, &k778e, &kB9b1}) {
+    for (auto build : {&k2d4d, &k8bc7, &kC0b4, &k778e, &kB9b1, &kD928}) {
         B=build;
         uintptr_t slots[3]={uintptr_t(first),0,uintptr_t(second)};
         const uint64_t list[3]={uintptr_t(slots),B->counted?3:uintptr_t(slots+3),B->counted?3:uintptr_t(slots+3)};
@@ -110,7 +110,7 @@ int main(){
     puts("PASS staging3 local station ownership, duplicate, foreign, world, online and unknown rows");
 
     // Both builds use counted lists, but only staging4 passes a length-first view to unlock.
-    for (auto build : {&k8bc7, &kC0b4, &k778e, &kB9b1}) {
+    for (auto build : {&k8bc7, &kC0b4, &k778e, &kB9b1, &kD928}) {
         B=build;
         board.clear();
         OwnGame=[](uintptr_t, const void* args, bool announce, int player) {
@@ -123,7 +123,7 @@ int main(){
         // 27634278 keeps the owned rows in an object the site points to: without it nothing is owned or taken
         static uint64_t account[32];
         const bool via=site_field::Where(1<<20,0)==1<<20 && (B->owned & site_field::kVia);
-        assert(via==(B==&k778e || B==&kB9b1));
+        assert(via==(B==&k778e || B==&kB9b1 || B==&kD928));
         if (via) {
             memset(scene+site_field::Pointer(B->owned),0,8);
             assert(!OwnedSet(site) && !IsOwned(site,"truck") && !Unown(site,"truck"));
@@ -177,7 +177,7 @@ int main(){
     puts("PASS public and staging4 unlock, counted lists, several of a kind, foreign and refused machines");
     // The native order first puts the new machine at the station. Only the new, owned
     // slot may be moved, even if an older excavator of the same class is already on site.
-    for (auto build : {&k8bc7, &kC0b4, &k778e, &kB9b1}) {
+    for (auto build : {&k8bc7, &kC0b4, &k778e, &kB9b1, &kD928}) {
     memset(scene,0,sizeof scene);
     B=build;
     static uintptr_t slots[3],figures[8];
@@ -259,8 +259,8 @@ int main(){
     Charge=[](uintptr_t,double fee,const GStr*){assert(fee==200);++charges;};
     SendOne=[](uintptr_t,int i,void*){assert(i==2);++returned;slots[i]=0;return i;};
     Station=[](uintptr_t,const double*,uintptr_t)->uintptr_t{return stationExists?1:0;};
-    Beside=[](uintptr_t,uintptr_t st,void*,float* x,float* z,float* yaw){
-        assert(st==1);*x=600;*z=200;*yaw=0;return stationClear;
+    Beside=[](uintptr_t,uintptr_t st,void*,float* x,float* z,float* yaw,int checkSpot){
+        assert(st==1 && checkSpot==1);*x=600;*z=200;*yaw=0;return stationClear;
     };
     Foot=[](uintptr_t,uint64_t i,uint64_t,void*){assert(i==1 || i==2);return true;};
     Free=[](void*,uint64_t){assert(false && "the fixture owns no footprint buffers");};

@@ -1,5 +1,12 @@
 # Changelog
 
+## 4.1.7
+
+- Added staging5 d92831bb5c11 (Steam 27700264), the December 26 staging5 update. Ported by Darkwiiyou. Public 8bc760ee0dcf, the earlier staging5 b9b1e6c63227, both staging4 builds and the older ones stay supported.
+- F10, events, extended Luau and changed game files follow the new build. The game keeps the mouse capture in two places there and its search for a free spot at the station takes one more value, both are handled.
+- SDK v5 is unchanged. Code mods that read game memory need their own update for this build.
+- Played in single player on the new build by Darkwiiyou: opening and closing F10, deliveries to the station up to the limit of 20 and send back. Not tried there: multiplayer, and the terrain, weather and job functions of extended Luau in a site. The maintainers checked it at start-up on every supported build and did not play it in a site.
+
 ## 4.1.6
 
 - `world.move` works again on a site where a machine was removed or sent back earlier. Before, it answered true but the machine stayed where it was. Found by JellyBean87.

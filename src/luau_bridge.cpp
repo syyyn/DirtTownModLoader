@@ -217,6 +217,27 @@ void FindSiteFields() {
         LogSiteFields();
         return;
     }
+    // Staging5 27700264: the account, weather and snow objects moved independently.
+    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11")) {
+        using site_field::Via;
+        if (g_textHi >= 0xEC0A66 && !memcmp(g_ib + 0xEC0A41, "\x48\x8B\x83\x18\xE0\x00\x00", 7) &&
+            !memcmp(g_ib + 0xEC0A61, "\xC5\xFB\x11\x48\x68", 5))
+            g_sf.money = Via(0xE018, 0x68);
+        if (g_textHi >= 0x113DD8D &&
+            !memcmp(g_ib + 0xE54230, "\x49\x8B\xBE\xD0\x07\x00\x00\x49\x8B\xAE\xC0\x07\x00\x00", 14) &&
+            !memcmp(g_ib + 0xE54283, "\xC5\xCA\x5A\x5F\x04\x0F\xB6\x47\x1C", 9) &&
+            !memcmp(g_ib + 0xE54294, "\xC4\xC1\x4A\x5A\x96\xC8\x07\x00\x00", 9) &&
+            !memcmp(g_ib + 0xE54266, "\xC5\xFA\x10\x0F", 4) && !memcmp(g_ib + 0xE54274, "\xC5\xFA\x10\x45\x04", 5) &&
+            !memcmp(g_ib + 0xE541CC, "\x41\x8B\x96\xE4\x29\x01\x00", 7) &&
+            !memcmp(g_ib + 0x113DAE1, "\x49\x8B\x90\xD0\x07\x00\x00", 7) && !memcmp(g_ib + 0x113DD86, "\xC6\x82\xEC\x00\x00\x00\x01", 7)) {
+            g_sf.temp = 0x7C8; g_sf.tick = 0x129E4;
+            g_sf.rain = Via(0x7D0, 0); g_sf.wet = Via(0x7D0, 4); g_sf.season = Via(0x7D0, 0x1C); g_sf.precip = Via(0x7D0, 0xEC);
+            g_sf.snow = Via(0x7C0, 4);
+            g_sf.ok = true;
+        }
+        LogSiteFields();
+        return;
+    }
     std::uint32_t lea = LeaOfPrefix("weather: tick %d, %s, temperature");
     if (!lea) { Log("luau: world: the game's weather line was not found: no world.weather / world.tick"); return; }
     std::uint32_t lo = lea > 0xA0 ? lea - 0xA0 : lea;
@@ -341,6 +362,10 @@ void FindSession() {
     if (g_api && g_api->game_id && !strcmp(g_api->game_id, "b9b1e6c63227") && g_ss.online == 0x12160 && g_ss.player == 0x11AB4 && g_ss.owners == 0x11AB8 && g_textHi > 0xDE4800 &&
         !memcmp(g_ib + 0xDE473C, "\x48\x8B\xB1\xD8\x19\x01\x00\x49\x89\xCA\x48\x89\xD3\x4D\x89\xC3\x80\xB9\x60\x21\x01\x00\x00", 23))
         g_ss.spawnBeside = 0xDE4730;
+    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11") &&
+        g_ss.online == 0x121C0 && g_ss.player == 0x11B14 && g_ss.owners == 0x11B18 && g_textHi >= 0xD69813 &&
+        !memcmp(g_ib + 0xD697FC, "\x48\x8B\xB1\x20\x1A\x01\x00\x49\x89\xCA\x48\x89\xD3\x4D\x89\xC3\x80\xB9\xC0\x21\x01\x00\x00", 23))
+        g_ss.spawnBeside = 0xD697F0;
     auto sane = [](std::uint32_t d) { return d >= 0x1000 && d < 0x40000; };
     if (!sane(g_ss.online) || !sane(g_ss.player)) g_ss = {};
     Log("luau: sessions: in-session flag site+0x%X, this game's player site+0x%X, simulators site+0x%X, spawn beside "
@@ -389,6 +414,11 @@ void FindTerrain() {
                                        0x89, 0xCB, 0x4C, 0x8B, 0x4E, 0x08, 0x48, 0x83, 0xE2, 0xE0 };
     std::uint32_t H = FindBytes(h, sizeof h), M = FindBytes(m, sizeof m);
     if (!M) M = FindBytes(m2, sizeof m2);
+    // 27700264 takes an extra point argument in r9. The machine is now in r10.
+    static const std::uint8_t m3[] = { 0x56, 0x53, 0x48, 0x83, 0xEC, 0x78, 0x48, 0x89, 0xD6, 0x48, 0x8D, 0x54, 0x24, 0x5F, 0x48,
+                                       0x89, 0xCB, 0x4C, 0x8B, 0x56, 0x08, 0x48, 0x83, 0xE2, 0xE0 };
+    const bool r10 = !M && g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11");
+    if (r10) M = FindBytes(m3, sizeof m3);
     if (H) {
         g_tf.hCheck = DispAfter(H, 0x80, "\x49\x83\xB9", 3); g_tf.hStore = DispAfter(H, 0x80, "\x49\x8D\x89", 3);
         g_tf.hCall = DispAfter(H, 0x80, "\x41\xFF\x91", 3);
@@ -402,8 +432,9 @@ void FindTerrain() {
     }
     if (M) {
         std::uint32_t after = 0;
-        g_tf.idCheck = DispAfter(M, 0x90, "\x49\x83\xB9", 3); g_tf.idStore = DispAfter(M, 0x90, "\x49\x8D\x91", 3);
-        g_tf.idCall = DispAfter(M, 0x90, "\x41\xFF\x91", 3, &after);
+        g_tf.idCheck = DispAfter(M, 0x90, r10 ? "\x49\x83\xBA" : "\x49\x83\xB9", 3);
+        g_tf.idStore = DispAfter(M, 0x90, r10 ? "\x49\x8D\x92" : "\x49\x8D\x91", 3);
+        g_tf.idCall = DispAfter(M, 0x90, r10 ? "\x41\xFF\x92" : "\x41\xFF\x91", 3, &after);
         if (after) {
             g_tf.nmCheck = DispAfter(after, 0x40, "\x48\x83\xB8", 3); g_tf.nmStore = DispAfter(after, 0x40, "\x48\x8D\x90", 3);
             std::uint32_t p2 = 0; DispAfter(after, 0x40, "\x48\x8D\x90", 3, &p2);
@@ -768,6 +799,18 @@ void FindJobs() {
         }
         return;
     }
+    // Staging5 27700264 keeps the task stride and moves the mission pointer to site+0xAE8.
+    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11")) {
+        if (b <= 0xE9F91D && e >= 0xEA28A4 &&
+            !memcmp(g_ib + 0xE9F91D, "\x48\x8B\xB1\xE8\x0A\x00\x00\x48\x8B\xB9\xF0\x40\x00\x00\x48\x8B\x9E\xE8\x01\x00\x00", 21) &&
+            !memcmp(g_ib + 0xEA0642, "\x48\x69\xC2\x68\x01\x00\x00\x49\x03\x85\xE8\x40\x00\x00", 14) &&
+            !memcmp(g_ib + 0xEA2899, "\x48\x8B\x8E\xE0\x01\x00\x00\x80\x3C\xC1\x00", 11) &&
+            !memcmp(g_ib + 0xE9FC62, "\x48\x8B\x86\x30\x01\x00\x00\x48\x8B\xAE\x28\x01\x00\x00", 14)) {
+            g_jobs = {0x40E8, site_field::Via(0xAE8, 0x1E0), 0x168, 0xC8};
+            g_doneRecs = site_field::Via(0xAE8, 0x128);
+        }
+        return;
+    }
     // the task list: "imul rax, rdx, 0x1E0; add rax, [rbx + disp32]" (48 69 C2 E0 01 00 00 48 03 83 disp)
     for (std::uint32_t i = l; i < l + 0x30; i++)
         if (!memcmp(g_ib + i, "\x48\x69\xC2\xE0\x01\x00\x00\x48\x03\x83", 10)) { memcpy(&g_jobs.tasks, g_ib + i + 10, 4); break; }
@@ -1098,6 +1141,18 @@ void FindTerrainEdit() {
         !memcmp(g_ib+0x90E838,"\xE8\xA3\xFA\xFF\xFF",5)) {
         g_setCell=0x90E2E0;
         g_gridOff=0x1B58;
+    }
+    // 27700264 has a different GetCell prologue. Check the division by width and the SetCell caller.
+    if (g_api && g_api->game_id && !strcmp(g_api->game_id, "d92831bb5c11")) {
+        g_getCell = g_setCell = g_gridOff = g_gridShift = 0;
+        if (g_textHi >= 0x8CAD2D &&
+            !memcmp(g_ib + 0x8B6410, "\x48\x83\xEC\x28\x89\xD0\x41\x89\xD1\x31\xD2\x49\x89\xC8\xF7\xB1\x9C\x00\x00\x00", 20) &&
+            !memcmp(g_ib + 0x8B6C00, "\x41\x57\x41\x56\x55\x57\x56\x53\x48\x83\xEC\x58\x0F\x11\x74\x24\x40", 17) &&
+            !memcmp(g_ib + 0x8CAD28, "\xE8\xD3\xBE\xFE\xFF", 5)) {
+            g_getCell = 0x8B6410;
+            g_setCell = 0x8B6C00;
+            g_gridOff = 0x1BB8;
+        }
     }
     Log("luau: terrain edits: get cell +0x%X, set cell +0x%X, grid fields +0x%X%s", g_getCell, g_setCell, g_gridShift,
         g_getCell && g_setCell ? "" : ": NOT found, terrain.dig/fill/flatten are off");
