@@ -47,6 +47,8 @@ with tempfile.TemporaryDirectory(dir=build,prefix='version-') as tmp:
             assert 'Gameplay integration inactive' in log and 'kit: game ' not in log
             if name == 'data':
                 assert 'file reader hooked' in log and 'mass = 180' in (root/'mods/.cache/machines/dirtbike.toml').read_text()
+                if 'Dirt Town 0.2.0 d92831bb5c11' in log:
+                    assert 'file reader hooked at dirttown.exe+0x12768f0' in log, log
         else:
             assert 'Unsupported build' not in log and 'kit: game ' in log
             assert ('spawner: on' in log)==(name in ('default','spawner','all'))
@@ -54,7 +56,7 @@ with tempfile.TemporaryDirectory(dir=build,prefix='version-') as tmp:
 
             if name in ('default','spawner','all'):
                 assert 'catalog yes with' in log and 'send back yes, owned list yes' in log, log
-                if any(id in log for id in ('8bc760ee0dcf','c0b48cb517ec','778e4f870e24','b9b1e6c63227')):
+                if any(id in log for id in ('8bc760ee0dcf','c0b48cb517ec','778e4f870e24','b9b1e6c63227','d92831bb5c11')):
                     assert 'delivery prices: yes' in log and 'not what was expected' not in log, log
             if name in ('script','all'):
                 assert 'luau: world.info: 10 of 10' in log, log
@@ -92,6 +94,14 @@ with tempfile.TemporaryDirectory(dir=build,prefix='version-') as tmp:
                     assert 'world.complete_job: game+0xF3DBF0, done records site+0xAC8->0x128' in log, log
                     assert 'world.remove: game+0x103FC30' in log, log
                     assert 'terrain water: set depth game+0x90E990, depths at grid+0x1E0' in log, log
+                if 'Dirt Town 0.2.0 d92831bb5c11' in log:
+                    assert 'money at site+0xE018->0x68' in log and 'falling flag +0x7D0->0xEC' in log, log
+                    assert 'rain +0x7D0->0x0, snowfall +0x7C0->0x4, wetness +0x7D0->0x4, season +0x7D0->0x1C' in log and 'NOT all found' not in log, log
+                    assert 'height at machine+0x22F8, material at +0x2CD0, names at +0x2CB0' in log and 'terrain is off' not in log, log
+                    assert 'get cell +0x8B6410, set cell +0x8B6C00, grid fields +0x0' in log, log
+                    assert 'tasks at site+0x40E8, state at site+0xAE8->0x1E0' in log, log
+                    assert 'world.complete_job: game+0xE9C250, done records site+0xAE8->0x128' in log, log
+                    assert 'world.remove: game+0xF8B510' in log, log
             if 'Dirt Town 0.2.0 778e4f870e24' in log:
                 assert 'not verified' not in log and 'not what was expected' not in log, log
                 assert 'catalog yes with 34 stock rows' in log, log
@@ -100,6 +110,10 @@ with tempfile.TemporaryDirectory(dir=build,prefix='version-') as tmp:
                 assert 'not verified' not in log and 'not what was expected' not in log, log
                 assert 'catalog yes with 34 stock rows' in log, log
                 assert 'simulators site+0x11AB8, spawn beside game+0xDE4730' in log, log
+            if 'Dirt Town 0.2.0 d92831bb5c11' in log:
+                assert 'not verified' not in log and 'not what was expected' not in log, log
+                assert 'catalog yes with 34 stock rows' in log, log
+                assert 'simulators site+0x11B18, spawn beside game+0xD697F0' in log, log
             if 'Dirt Town 0.2.0 c0b48cb517ec' in log:
                 assert 'local station insertion not verified' not in log, log
                 assert 'catalog yes with 34 stock rows' in log, log

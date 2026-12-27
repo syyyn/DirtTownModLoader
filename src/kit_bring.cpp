@@ -34,7 +34,7 @@ FootFn Foot; RingFn Ring; PutFn Put; SpawnFn Spawn; CentreFn Centre; RotFn Rot; 
 
 // the forward station nearest a place, and a free spot beside it (see RestationBody)
 using StationFn = uintptr_t (*)(uintptr_t site, const double* pos, uintptr_t exclude);
-using BesideFn = bool (*)(uintptr_t site, uintptr_t station, void* foot, float* x, float* z, float* yaw);
+using BesideFn = bool (*)(uintptr_t site, uintptr_t station, void* foot, float* x, float* z, float* yaw, int checkSpot);
 StationFn Station = nullptr; BesideFn Beside = nullptr;
 constexpr float kPi = 3.14159265f;
 
@@ -269,10 +269,25 @@ const Build kB9b1 = { "b9b1e6c63227",
     "4157415641554154555756534881ec28", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
     "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
     "4157415641554154555756534881ec88", "4157415641554154555756534881ec68", "41b840040000", true };
+// Staging5 27700264. Order and account now live at site+0xE010 and +0xE018.
+const Build kD928 = { "d92831bb5c11",
+    0x11820, 0x11A4C, 0x11B14, 0x11750, 0x129E4, site_field::Via(0xE010, 0x50), 0xEF80, 0x11A50, 0xF9B4, site_field::Via(0xE018, 0x0), 0x11DB0, 0x11DC8, 0x1190,
+    0xC65D40, 0xC674D0, 0xC73B60, 0xF84AA0, 0x1A317F0, 0x1A31D90, 0x1B24C80, 0xC676B0, 0xC67BE0, 0xC70B4F, 0xC70B8C,
+    0xC33D50, 0xE4B690, 0xC39920,
+    0xC6C5E0, 0xD61640, 0xD658A0, 0xCF1CB0, 0xEEB2A0, 0x1B1B4E0, 0x1AF13B0, 0, 0, 0,
+    0, 0xC6BD90, 0xC633E0, 0xC68850,
+    0xEEA330, 0x5B0B30, 0x5B0C16,
+    "4157415641554154555756534881ec68", "4154555756534881ecb0000000c5f811", "555756534881ece8000000488d9c24cf",
+    "4157415641554154555756534881ec48", "56534881ece8000000c5f811742440c5", "4881ecb8000000c5f811742410c5f811", "e9dbffffff9090909090909090909090", "4154555756534889542438488b8168e6",
+    "5756534881ecd0000000c5f811b42490", "415741565756534883ec2083b9501a01", "4157415641554154555756534881ec88", "c5d857e4448b81f8100000c5fa109964",
+    "4157415641554154555756534883ec78", "4157415641554154555756534883ec58", "534883ec304c89c34989d08b91141b01",
+    "4157415641554154555756534881ec08", "41554154555756534883ec28488b7110", "534c8b51104c8b49184989cb4989d04d",
+    "488b014883c1104839c8740c4889c1e9", nullptr, nullptr, nullptr,
+    "4157415641554154555756534881ec88", "4157415641554154555756534881ec68", "41b840040000", true };
 // both staging4 builds: a machine's row is the terminated text itself, the unlock takes a view (length first)
 // and puts the row in the set itself
-bool Staging4(const Build* b) { return b == &kC0b4 || b == &k778e || b == &kB9b1; }
-const Build* const kLightBuilds[] = { &kD688, &k6567, &k48a7, &k5c25, &k4b79, &k3c34, &k25c7, &k2d4d, &kA6b0, &kB6b1, &k8bc7, &kC0b4, &k778e, &kB9b1 };
+bool Staging4(const Build* b) { return b == &kC0b4 || b == &k778e || b == &kB9b1 || b == &kD928; }
+const Build* const kLightBuilds[] = { &kD688, &k6567, &k48a7, &k5c25, &k4b79, &k3c34, &k25c7, &k2d4d, &kA6b0, &kB6b1, &k8bc7, &kC0b4, &k778e, &kB9b1, &kD928 };
 // Since staging3: the online flag, the game's string allocator, the stock unlock's insert of
 // an owned row (its call site and the routine).
 struct Staging3 { const Build* b; uint32_t online, alloc, ownSite; const char* hOwnSite; uint32_t insert; };
@@ -284,6 +299,7 @@ const Staging3 kStaging3[] = {
     { &kC0b4, 0x14170, 0x1C73E10, 0, nullptr, 0 }, // unlock inlines insertion on staging4
     { &k778e, 0x121E0, 0x1C974D0, 0, nullptr, 0 },
     { &kB9b1, 0x12160, 0x1C80370, 0, nullptr, 0 },
+    { &kD928, 0x121C0, 0x1B24CE0, 0, nullptr, 0 },
 };
 // Since 27535554 several of a kind may be out: at most 20 vehicles and trailers, each delivery paid. These are the
 // routines behind the game's own delivery beside the player (0x10BAC40), used from a seat in the same order.
@@ -316,6 +332,10 @@ const Several kSeveral[] = {
       0xD6D540, "4883ec684989c980b9a8d80000000f85", 0xD6D600, "4883ec38c5f957c0c5f92fc1c5f910d1",
       0x103D380, "415641554154555756534881ec100100", 0x10277F0, "4157415641554154555756534881ec88",
       0xDE0000, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81f81701004989" },
+    { &kD928, 0xD61C20, "534883ec404889cb498378080f74294c", 0xC69A20, "555756534883ec584c8b892818010048",
+      0xCF8C70, "4883ec684989c980b9e8d80000000f85", 0xCF8D30, "4883ec38c5f957c0c5f92fc1c5f910d1",
+      0xF88C60, "41564154555756534881ec1801000048", 0xF71EF0, "4157415641554154555756534881ec88",
+      0xD65050, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81281801004989" },
 };
 const Several* SevOf(const Build* b) { for (auto& s : kSeveral) if (s.b == b) return &s; return nullptr; }
 const Staging3* S3Of(const Build* b) { for (auto& s : kStaging3) if (s.b == b) return &s; return nullptr; }
@@ -782,7 +802,7 @@ int RestationBody(uintptr_t s, const char* row, const char* cls, int kind, char*
     if (!st) { snprintf(out, n, "this site has no forward station"); return -1; }
     Footprint f;
     float x = 0, z = 0, yaw = 0;
-    if (!GetFoot(s, i, f) || !Beside(s, st, &f, &x, &z, &yaw)) { snprintf(out, n, "yours is on the site (no free spot at the station)"); return -1; }
+    if (!GetFoot(s, i, f) || !Beside(s, st, &f, &x, &z, &yaw, 1)) { snprintf(out, n, "yours is on the site (no free spot at the station)"); return -1; }
     float p[3] = { x, z, yaw };
     if (NotMine(s, i)) { snprintf(out, n, "someone else's game moves it now (who drives it, or the host)"); return -1; }
     if (!Put(s, i, 0, p, 1)) { snprintf(out, n, "yours is on the site (the game would not move it)"); return -1; }
@@ -968,7 +988,7 @@ InsertRow InsertLocal = nullptr;
 // On staging4 the unlock inlines the node copy. Use the game's unique-position lookup and
 // tree insertion, and its allocator for both the node and any long name. Unown frees both.
 struct Insert4 { const Build* b; uint32_t locate, insert; };
-const Insert4 kInsert4[] = { { &kC0b4, 0xC92390, 0x1C63AE0 }, { &k778e, 0xD5FD80, 0x1C87460 }, { &kB9b1, 0xD65B00, 0x1C70620 } };
+const Insert4 kInsert4[] = { { &kC0b4, 0xC92390, 0x1C63AE0 }, { &k778e, 0xD5FD80, 0x1C87460 }, { &kB9b1, 0xD65B00, 0x1C70620 }, { &kD928, 0xCF1700, 0x1B1BA30 } };
 const Insert4* Insert4Of(const Build* b) { for (auto& i : kInsert4) if (i.b == b) return &i; return nullptr; }
 void InsertLocal4(uintptr_t set, const GStr* key) {
     const Insert4* at = Insert4Of(B);
@@ -1183,7 +1203,8 @@ void InitSeveral(const Build& b) {
     // Check both return paths, not just the list access in the prologue.
     const bool rowsOk = &b == &kC0b4 ? Is(0xCE71A7, "498b81c83501004a8b04d8488b00") && Is(0xCE71CE, "498b81c83501004a8b04d8488b4078") :
                         &b == &k778e ? Is(0xCCE787, "498b81881801004a8b04d8488b00") && Is(0xCCE7AE, "498b81881801004a8b04d8488b4078") :
-                        &b == &kB9b1 ? Is(0xCD6D27, "498b81081801004a8b04d8488b00") && Is(0xCD6D4E, "498b81081801004a8b04d8488b4078") : true;
+                        &b == &kB9b1 ? Is(0xCD6D27, "498b81081801004a8b04d8488b00") && Is(0xCD6D4E, "498b81081801004a8b04d8488b4078") :
+                        &b == &kD928 ? Is(0xC689E7, "498b81381801004a8b04d8488b00") && Is(0xC68A0E, "498b81381801004a8b04d8488b4078") : true;
     if (!rowsOk || !Is(v->refuse, v->hRefuse) || !Is(v->count, v->hCount) || !Is(v->fee, v->hFee) || !Is(v->charge, v->hCharge) ||
         !Is(v->make, v->hMake) || !Is(v->give, v->hGive) || !Is(v->sendOne, v->hSendOne) ||
         !Is(b.rowof, v->hRowOf) || !StrDtor || !SendCheck) {
@@ -1220,7 +1241,7 @@ bool PutAtStation(uintptr_t s, uint64_t i, const Ref& ref) {
     const uintptr_t st = Station(s, pos, 0);
     if (!st) return false;
     Footprint f{}; float x = 0, z = 0, yaw = 0;
-    if (!GetFoot(s, i, f) || !Beside(s, st, &f, &x, &z, &yaw)) return false;
+    if (!GetFoot(s, i, f) || !Beside(s, st, &f, &x, &z, &yaw, 1)) return false;
     float p[3] = { x, z, yaw };
     return Put(s, i, 0, p, 1);
 }
@@ -1515,6 +1536,11 @@ bool InitWith(uint8_t* ib, uint8_t* flag, kit::bring::LogFn log, const Build& b)
         Is(0xD66234, "b9400000004c8bb6d8df0000e82ba1f100") && Is(0x1C80370, "534883ec20b8010000004885c9480f45") &&
         Is(0xD66290, "4c89f249895c2428") && Is(0xD65B00, "415641554154555756534883ec304c8b6a10") &&
         Is(0xD662E0, "e83ba3f0004983462801") && Is(0x1C70620, "84c94c8942084889d148c74210000000"))
+        InsertLocal = InsertLocal4;
+    if (&b == &kD928 && SetFind && FindMine &&
+        Is(0xCF1D9F, "b9400000004c8bae18e00000e8302fe300") && Is(0x1B24CE0, "534883ec20b8010000004885c9480f45") &&
+        Is(0xCF1E03, "4c89ea4989c04889442438e8edf8ffff") && Is(0xCF1700, "415641554154555756534883ec304c8b6a10") &&
+        Is(0xCF1E40, "e8eb9be2004983452801") && Is(0x1B1BA30, "84c94c8942084889d148c74210000000"))
         InsertLocal = InsertLocal4;
     if (Staging4(&b) && !InsertLocal)
         Log("kit: staging4 local station insertion not verified, skipping local registration");

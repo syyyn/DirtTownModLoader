@@ -9,7 +9,7 @@ EXTERN g_modMouse:BYTE          ; a code mod's window has the mouse (ml_api.cpp)
 EXTERN g_spawnerOpen:BYTE       ; the spawner sheet is out (kit_spawner.cpp)
 
 PUBLIC KitItemSpyThunk, g_kitItemOrig, g_kitHudNext, g_kitLateNext, g_kitMouseNext
-PUBLIC KitHudThunkR15, KitHudLateThunkR15, KitMouseThunkBl, KitLightSprings, g_kitLightSprings
+PUBLIC KitHudThunkR15, KitHudLateThunkR15, KitMouseThunkBl, KitMouseThunkAl, KitLightSprings, g_kitLightSprings
 PUBLIC KitHudThunkRdi, KitHudLateThunkRdi, KitHudThunkR12, KitHudLateThunkR12, KitHudThunkR14, KitHudLateThunkR14
 
 .data
@@ -168,6 +168,19 @@ freebl:
 @@:
     jmp     qword ptr [g_kitMouseNext]
 KitMouseThunkBl ENDP
+
+; Same compare on staging5 27700264, with the flag in al.
+KitMouseThunkAl PROC
+    cmp     byte ptr [g_modMouse], 0
+    jne     freeal
+    cmp     byte ptr [g_spawnerOpen], 0
+    je      @F
+freeal:
+    mov     al, 0
+    mov     byte ptr [rsp+3D0h], 0  ; current capture flag, copied to the previous frame flag at +460h
+@@:
+    jmp     qword ptr [g_kitMouseNext]
+KitMouseThunkAl ENDP
 
 ; the springs' calls (rcx = site): the game's springs, then the code mods' tick
 KitLightSprings PROC

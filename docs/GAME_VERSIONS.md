@@ -4,8 +4,10 @@ Use the build ID visible in the menu or the first lines of `mods/modloader.log`.
 
 | Recognized build IDs | Machine format |
 | --- | --- |
-| `b9b1e6c63227`, `778e4f870e24`, `c0b48cb517ec`, `8bc760ee0dcf`, `6b14b4017d86`, `a6b08be93651`, `2d4db417ddf2`, `25c710534b58`, `3c3449b46d64`, `4b79ec0bbdee`, `5c25db8fe242`, `48a77946f76f` | 2 |
+| `d92831bb5c11`, `b9b1e6c63227`, `778e4f870e24`, `c0b48cb517ec`, `8bc760ee0dcf`, `6b14b4017d86`, `a6b08be93651`, `2d4db417ddf2`, `25c710534b58`, `3c3449b46d64`, `4b79ec0bbdee`, `5c25db8fe242`, `48a77946f76f` | 2 |
 | `6567e33bb70c`, `d688fe6ae923` | 1 |
+
+Staging5 `d92831bb5c11` (Steam 27700264) moves the order and account pointers to site+0xE010 and +0xE018. The weather, snow and mission pointers are now at +0x7D0, +0x7C0 and +0xAE8. The machine lists still use counts and position still uses slot 31. The file reader and the mouse capture check also changed. Tested at startup in isolated copies. F10 deliveries in a loaded site and multiplayer still need play testing.
 
 4.1.5 adds staging5 `b9b1e6c63227` (Steam 27678834). The order is at site+0xDFD0 and the account at +0xDFD8, both through pointers as on 778e4f870e24, and so are rain, wetness and season (an object at +0x7B8) and the mission's records (+0xAC8). Snow is its own object here (+0x7A8, the value at +4); on 778e4f870e24 it still sits in the site at +0x7AC. It passes the isolated startup checks and was played in single player by its contributor with the spawner (bring and paid delivery); multiplayer was not tried. The loader still exposes SDK v5.
 

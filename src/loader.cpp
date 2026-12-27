@@ -86,7 +86,7 @@ static std::set<std::string> g_seen;
 static std::string U8(const fs::path& p) { auto u = p.generic_u8string(); return std::string(u.begin(), u.end()); }
 static std::string Lower(std::string s) { for (auto& c : s) { c = (char)tolower((unsigned char)c); if (c == '\\') c = '/'; } return s; }
 
-#define LOADER_VERSION "4.1.6"
+#define LOADER_VERSION "4.1.7"
 static const char kVersionMark[] = "DT-MOD-LOADER-VERSION=" LOADER_VERSION ";";
 
 // Sites a mod ships (mods/<mod>/sites/<site>/<site>.toml) are copied into every player profile's sites
@@ -406,9 +406,19 @@ static const uint8_t kSig[] = {
     0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xec,0x28,0x04,0x00,0x00,
     0x48,0x8d,0xbc,0x24,0x80,0x00,0x00,0x00,0x49,0x89,0xcc,0x48,0x8d,0x74,0x24,0x70,0x48,0x89,0xd3,
     0x48,0x89,0x7c,0x24,0x70,0xc6,0x84,0x24,0x80,0x00 };
-static const size_t kStolen = 19;                          // the pushes and the sub rsp: position-free
+// Staging5 27700264 has two readers with the same first 40 bytes. Include the
+// relative call to the pack accessor to select the one used for game data.
+static const uint8_t kSigD928[] = {
+    0x41,0x56,0x55,0x57,0x56,0x53,0x48,0x83,0xc4,0x80,0x48,0x8d,0x7c,0x24,0x70,
+    0xc6,0x44,0x24,0x70,0x00,0x48,0x89,0xce,0x48,0x89,0xd3,0x48,0x89,0x7c,0x24,
+    0x60,0x48,0xc7,0x44,0x24,0x68,0x00,0x00,0x00,0x00,0xe8,0xf3,0x85,0xff,0xff };
 
-static uint8_t* FindReader() {
+static uint8_t* FindReader(size_t& stolen) {
+    const bool d928 = mods::GameId() == "d92831bb5c11";
+    const auto* sig = d928 ? kSigD928 : kSig;
+    const size_t len = d928 ? sizeof kSigD928 : sizeof kSig;
+    // Whole, position-independent instructions through lea rdi,[rsp+70h] or sub rsp,428h.
+    stolen = d928 ? 15 : 19;
     auto base = (uint8_t*)GetModuleHandleW(nullptr);
     auto dos = (IMAGE_DOS_HEADER*)base;
     auto nt = (IMAGE_NT_HEADERS*)(base + dos->e_lfanew);
@@ -417,8 +427,8 @@ static uint8_t* FindReader() {
         if (!(sec->Characteristics & IMAGE_SCN_MEM_EXECUTE)) continue;
         uint8_t* s = base + sec->VirtualAddress;
         size_t n = sec->Misc.VirtualSize;
-        for (size_t j = 0; j + sizeof kSig <= n; j++)
-            if (s[j] == kSig[0] && !memcmp(s + j, kSig, sizeof kSig)) return s + j;
+        for (size_t j = 0; j + len <= n; j++)
+            if (s[j] == sig[0] && !memcmp(s + j, sig, len)) return s + j;
     }
     return nullptr;
 }
@@ -428,20 +438,21 @@ static void WriteAbsJmp(uint8_t* at, const void* to) {
 }
 
 static bool Install() {
-    uint8_t* fn = FindReader();
+    size_t stolen;
+    uint8_t* fn = FindReader(stolen);
     if (!fn) { Log("the game's file reader was not found: this build of the game is not supported, no overrides"); return false; }
     auto tramp = (uint8_t*)VirtualAlloc(nullptr, 64, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE);
     if (!tramp) return false;
-    memcpy(tramp, fn, kStolen);
-    WriteAbsJmp(tramp + kStolen, fn + kStolen);
+    memcpy(tramp, fn, stolen);
+    WriteAbsJmp(tramp + stolen, fn + stolen);
     g_orig = (ReadFn)tramp;
     DWORD old;
-    VirtualProtect(fn, kStolen, PAGE_EXECUTE_READWRITE, &old);
+    VirtualProtect(fn, stolen, PAGE_EXECUTE_READWRITE, &old);
     WriteAbsJmp(fn, (void*)&HkRead);
-    for (size_t i = 14; i < kStolen; i++) fn[i] = 0x90;
-    VirtualProtect(fn, kStolen, old, &old);
-    FlushInstructionCache(GetCurrentProcess(), fn, kStolen);
-    ml::LoaderWrote(fn, kStolen);
+    for (size_t i = 14; i < stolen; i++) fn[i] = 0x90;
+    VirtualProtect(fn, stolen, old, &old);
+    FlushInstructionCache(GetCurrentProcess(), fn, stolen);
+    ml::LoaderWrote(fn, stolen);
     Log("file reader hooked at dirttown.exe+0x%llx", (unsigned long long)(fn - (uint8_t*)GetModuleHandleW(nullptr)));
     return true;
 }
