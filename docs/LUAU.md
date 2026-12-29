@@ -177,6 +177,11 @@ all three. Where to call what:
 The game's own `tune` table and handles (`machine.ram`, `machine.body`, ...) are the game's own. The game itself still lets a script read only its own machine; `world.info` and `world.nearest`
 are how a script reads the others.
 
+The game stops a script that does too much in one call. On `d92831bb5c11` a `render` that ran past 2000 interrupts
+(Luau checks for one at each loop turn and function call) was stopped with `ran past its budget of 2000 interrupts a
+render` in the game's log (`log/run.*.log` in the profile). The machine went on without that script until the site
+was loaded again. Spread heavy work over several frames.
+
 ## Multiplayer and players without the loader
 
 Staging2 `3c3449b46d64` can use the host's native mods for a session. A guest may have different local mods and no loader. Extended Luau applies to the whole scripting environment. Turn it off and restart before joining a host whose scripts you do not trust.
@@ -197,7 +202,8 @@ Staging2 `3c3449b46d64` can use the host's native mods for a session. A guest ma
   returns `false`, because the next state from that game would put the machine back.
 - `step(dt)` runs only on the game that simulates the machine: the driver's. `render` runs on every game. A
   script's variables are neither saved nor sent: a join, a loaded save, or another player taking the machine over
-  starts the script afresh on that game. Keep what matters in the machine itself (a joint's position, a lever)
+  starts the script afresh on that game. The games already in the session go on as they were: on `d92831bb5c11`
+  the host's step scripts kept running when a guest joined. Keep what matters in the machine itself (a joint's position, a lever)
   and read it back in `start()`. An example, from a dump truck with a lifting axle:
 
   ```lua
@@ -216,8 +222,13 @@ Staging2 `3c3449b46d64` can use the host's native mods for a session. A guest ma
   end
   ```
 
-- Every player in a session needs the same mods (the game refuses a join otherwise) and should have the same loader
-  version, so every game's scripts get the same functions.
+- A joiner gets the host's mods: when its mods differ, the host's game sends the ones it lacks, and it joins with
+  them. On `d92831bb5c11` the host's game log shows three connections: one that ends after `a joiner's mods differ`,
+  one with `sending the mod '<id>' ... to a joiner`, then `player 1 joined`.
+- The loader is not sent, so each game's scripts get the functions of the loader on that game. Every player should
+  have the same loader version. In a test where the host's loader was a build without `terrain.water`, the game
+  stopped the scripts that called it on the host's game (`attempt to call a nil value`), while the guest's copy of
+  the render script ran. Check a function that a newer loader added before calling it: `if terrain and terrain.water then`.
 - Time of day and props cannot be changed yet: staging 0.2.0 draws daylight whatever the hour, and stands props
   only when a site is built. See [ROADMAP.md](ROADMAP.md).
 

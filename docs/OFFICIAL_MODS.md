@@ -23,7 +23,7 @@ Use a separate row per dependency. Avoid duplicates and self-references. The off
 
 ## Workshop and multiplayer
 
-Use the game to subscribe, publish, turn native mods on or off and join a host with different machines. Host-provided content can be temporary. Leave Workshop and session folders to the game. A host's native mod list does not install loader plugins. Leave extended Luau off unless you trust every active script, including any supplied by the host.
+Use the game to subscribe, publish, turn native mods on or off and join a host with different machines. Host-provided content can be temporary. Leave Workshop and session folders to the game. A host's native mod list does not install loader plugins. When a joiner lacks one of the host's mods, the host's game sends it that mod's files, including a copy the loader installed (every file but `.modloader`; seen on `d92831bb5c11`). The rest of a loader package, such as file edits and plugins, does not travel that way. Leave extended Luau off unless you trust every active script, including any supplied by the host.
 
 For a machine you publish, keep the working copy in a manual game folder. Exclude `workshop.toml` and `.workshop.toml` from loader ZIPs. The loader leaves a published folder in place when it sees either file. Reload refreshes native content. Restart after changing loader packages, wrappers or settings.
 

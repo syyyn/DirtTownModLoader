@@ -14,6 +14,7 @@ Start with `mods/modloader.log` beside the game. It is rewritten each launch. Co
 | Download deleted or flagged as a virus | See [below](#a-virus-scanner-flags-the-download) |
 | F10 does nothing | If the main menu says "F10 menu off", enable `spawner = true`, restart, enter a site and check the key binding. If a note says the menu ran into an error, send `mods/modloader.log` |
 | Missing script tables | Confirm the game build and `extended luau` setting. Leave it off for untrusted scripts |
+| A mod's script stops working | The game's own log under the profile (`log/run.*.log`) says why: `mod <id>: script <file> stopped, the machine goes on without it: <reason>`. `attempt to call a nil value` at a loader call often means this loader version lacks that function. `ran past its budget of 2000 interrupts a render` means the render did too much in one frame. The script starts again when the site is loaded again |
 | Site update missing | Check for a manual or edited copy. Back it up and move it aside before retrying |
 | Crash after adding a mod | Exit, prefix its ZIP or folder with `_` and restart. Restore your previous DLL if needed |
 
@@ -37,6 +38,6 @@ Under Proton the game gets Wine's own `version.dll` unless you ask for the one i
 WINEDLLOVERRIDES="version=n,b" %command%
 ```
 
-Start the game once, then check that `mods/modloader.log` exists. The loader is tested on Windows only, so please include the log and your Proton version in a report. There is no macOS version.
+Start the game once, then check that `mods/modloader.log` exists. Most testing is on Windows. The loader has also run under Proton as a multiplayer guest on staging5 `d92831bb5c11`, where it found every binding it finds on Windows. Please include the log and your Proton version in a report. There is no macOS version.
 
 For a useful bug report include loader version, game ID, enabled options, smallest mod set that reproduces it and relevant log lines. Remove private paths and account IDs.
