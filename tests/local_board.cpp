@@ -257,7 +257,15 @@ int main(){
     static bool stationExists,stationClear;
     static int charges,returned,placed;
     Charge=[](uintptr_t,double fee,const GStr*){assert(fee==200);++charges;};
-    SendOne=[](uintptr_t,int i,void*){assert(i==2);++returned;slots[i]=0;return i;};
+    g_recovery=0x1198;
+    static bool kept;
+    kept=false;
+    SendOne=[](uintptr_t s,int i,void*){
+        assert(i==2 && At<float>(s+g_recovery)==0);                 // no recovery is billed for it
+        if(kept)return -1;
+        ++returned;slots[i]=0;return i;
+    };
+    {float fee=100;memcpy(scene+g_recovery,&fee,4);}
     Station=[](uintptr_t,const double*,uintptr_t)->uintptr_t{return stationExists?1:0;};
     Beside=[](uintptr_t,uintptr_t st,void*,float* x,float* z,float* yaw,int checkSpot){
         assert(st==1 && checkSpot==1);*x=600;*z=200;*yaw=0;return stationClear;
@@ -274,6 +282,7 @@ int main(){
         assert(result==(delivered?1:-1) && placed==expectedX);
         assert(strstr(note,message));
         assert(charges==int(delivered) && bool(slots[2])==delivered);
+        assert(At<float>(site+g_recovery)==100);
         // A direct station request is refused before creating a machine if no station exists.
         const bool refused=station && !stationExists;
         assert(returned==int(!delivered && !refused));
@@ -287,7 +296,34 @@ int main(){
     stationExists=false;
     seated(false,false,false,0,"no flat, clear ground");
     seated(true,true,false,0,"no forward station");
+
+    // On foot the game refuses the order when the station has no free ground: it still comes to you.
+    FootMode=[](uintptr_t){return true;};
+    stationExists=true;stands[0]=600;
+    order=[](uintptr_t,const NStr*,void* why,uint32_t){
+        static const char text[]="there is no flat, dry, clear ground beside the forward station for it";
+        auto s=(NStr*)why;s->p=text;s->n=sizeof text-1;return -1;
+    };
+    g_ib=reinterpret_cast<uint8_t*>(uintptr_t(order)-net::SpawnBesideRva());
+    seated(false,true,false,105,"delivered beside you");
+    seated(false,false,false,0,"clear ground for it near you");
+    kept=true;                                                     // the game would not take it back: it is yours, for its price
+    slots[2]=0;charges=placed=0;clear=stationClear=false;
+    assert(DeliverBody(site,"excavator",false,note,sizeof note)==1 && slots[2] && charges==1 && strstr(note,"left where it was made"));
+    kept=false;
+    slots[2]=0;charges=0;clear=true;g_recovery=0;                  // the fee's place is not known: the game's answer stands
+    assert(DeliverBody(site,"excavator",false,note,sizeof note)==-1 && !slots[2] && !charges);
+    g_recovery=0x1198;
+    slots[2]=0;charges=placed=0;clear=true;
+    Refuse=[](uintptr_t,int,const GStr*)->const char*{return "this site has its 20 vehicles";};
+    assert(DeliverBody(site,"excavator",false,note,sizeof note)==-1 && !slots[2] && !charges && strstr(note,"beside the forward station"));
+    Refuse=[](uintptr_t,int,const GStr*)->const char*{return nullptr;};
+    net::online=true;                                              // in a session the game's answer stands
+    assert(DeliverBody(site,"excavator",false,note,sizeof note)==-1 && !slots[2] && !charges);
+    net::online=false;
+    assert(DeliverBody(site,"excavator",true,note,sizeof note)==-1 && !slots[2] && !charges); // asked for the station
     }
+    puts("PASS on foot with no room at the station: brought to you, the game's rules, sessions and station orders kept");
     puts("PASS seated delivery, both fallbacks, missing station, cleanup and fees");
     puts("PASS public and staging4 paid delivery near you, already there, online, fresh slot, exact class, local owner and blocked ground");
     return 0;

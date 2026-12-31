@@ -314,28 +314,34 @@ struct Several {
     uint32_t sendOne; const char* hSendOne;               // (site, machine, why) -> as the send-back by row
     int max;
     const char* hRowOf;
+    uint32_t recovery; const char* hRecovery;             // where the recovery's charge reads its fee (a float of the site)
 };
 const Several kSeveral[] = {
     { &k8bc7, 0xD52AD0, "4883ec384989c9498378080f742a4c89", 0xD52640, "555756534883ec484c8b896857010048",
       0xD5A900, "4883ec5880b94007010000750980b9ba", 0xD5A9A0, "4883ec38c5f957c0c5f92fc1c5f910d1",
       0x10B36F0, "415641554154555756534881ec100100", 0x109EEE0, "4157415641554154555756534881ecb8",
-      0x10BF3A0, "5756534883ec404989ca4189d34c89c3", 20, "5756534883ec204c8b81685701004989" },
+      0x10BF3A0, "5756534883ec404989ca4189d34c89c3", 20, "5756534883ec204c8b81685701004989",
+      0xD5AA22, "c5fa1089b82c0000c5f857c0c5f82fc10f83" },
     { &kC0b4, 0xCE76D0, "534883ec404889cb498378080f74294c", 0xCE7230, "555756534883ec584c8b89b835010048",
       0xCF6EE0, "4883ec684989c980b970ee0000000f85", 0xCF6FA0, "4883ec38c5f957c0c5f92fc1c5f910d1",
       0x103A700, "415641554154555756534881ec100100", 0x1026240, "4157415641554154555756534881ecb8",
-      0x1046550, "41565756534883ec484889cb89d64d89", 20, "5756534883ec204c8b81b83501004989" },
+      0x1046550, "41565756534883ec484889cb89d64d89", 20, "5756534883ec204c8b81b83501004989",
+      0xCF7022, "c5fa1089d8240000c5f857c0c5f82fc10f83" },
     { &k778e, 0xDD7090, "534883ec404889cb498378080f74294c", 0xCCF740, "555756534883ec584c8b897818010048",
       0xD677C0, "4883ec684989c980b920d90000000f85", 0xD67880, "4883ec38c5f957c0c5f92fc1c5f910d1",
       0x103FEC0, "415641554154555756534881ec100100", 0x102AEF0, "4157415641554154555756534881ec88",
-      0xDDA640, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81781801004989" },
+      0xDDA640, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81781801004989",
+      0xD675E2, "c5fa108938120000c5f857c0c5f82fc10f83" },
     { &kB9b1, 0xDDCA50, "534883ec404889cb498378080f74294c", 0xCD7CE0, "555756534883ec584c8b89f817010048",
       0xD6D540, "4883ec684989c980b9a8d80000000f85", 0xD6D600, "4883ec38c5f957c0c5f92fc1c5f910d1",
       0x103D380, "415641554154555756534881ec100100", 0x10277F0, "4157415641554154555756534881ec88",
-      0xDE0000, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81f81701004989" },
+      0xDE0000, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81f81701004989",
+      0xD6D362, "c5fa108938110000c5f857c0c5f82fc10f83" },
     { &kD928, 0xD61C20, "534883ec404889cb498378080f74294c", 0xC69A20, "555756534883ec584c8b892818010048",
       0xCF8C70, "4883ec684989c980b9e8d80000000f85", 0xCF8D30, "4883ec38c5f957c0c5f92fc1c5f910d1",
       0xF88C60, "41564154555756534881ec1801000048", 0xF71EF0, "4157415641554154555756534881ec88",
-      0xD65050, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81281801004989" },
+      0xD65050, "4154555756534883ec504889ce89d34d", 20, "5756534883ec204c8b81281801004989",
+      0xCF8AB2, "c5fa108998110000c5f857c0c5f82fc10f83" },
 };
 const Several* SevOf(const Build* b) { for (auto& s : kSeveral) if (s.b == b) return &s; return nullptr; }
 const Staging3* S3Of(const Build* b) { for (auto& s : kStaging3) if (s.b == b) return &s; return nullptr; }
@@ -1195,9 +1201,10 @@ using SendOneFn = int (*)(uintptr_t site, int machine, void* why);
 RefuseFn Refuse = nullptr; VehiclesFn Vehicles = nullptr; FeeFn Fee = nullptr; ChargeFn Charge = nullptr;
 MakeFn Make = nullptr; GiveFn Give = nullptr; SendOneFn SendOne = nullptr; RowOfFn RowOf = nullptr;
 int g_maxVehicles = 0;
+uint32_t g_recovery = 0;                                  // the site's recovery fee, 0: not known
 bool SeveralOk() { return g_maxVehicles > 0; }
 void InitSeveral(const Build& b) {
-    g_maxVehicles = 0;
+    g_maxVehicles = 0; g_recovery = 0;
     const Several* v = SevOf(&b);
     if (!v) return;
     // Check both return paths, not just the list access in the prologue.
@@ -1215,6 +1222,19 @@ void InitSeveral(const Build& b) {
     Charge = (ChargeFn)(g_ib + v->charge); Make = (MakeFn)(g_ib + v->make); Give = (GiveFn)(g_ib + v->give);
     SendOne = (SendOneFn)(g_ib + v->sendOne); RowOf = (RowOfFn)(g_ib + b.rowof);
     g_maxVehicles = v->max;
+    if (Is(v->recovery, v->hRecovery)) memcpy(&g_recovery, g_ib + v->recovery + 4, 4);
+    else Log("kit: the game's recovery fee is not what was expected: no delivery near you when the station is full");
+}
+// a machine this just made and found no room for goes off the site again. The game's send-back bills a recovery when
+// the machine is far from the station, but not when the site's fee is 0, so it is 0 for this one call
+int SendBackFree(uintptr_t s, int k) {
+    if (!g_recovery) return SendOne(s, k, nullptr);
+    float* fee = (float*)(s + g_recovery);
+    const float was = *fee;
+    *fee = 0;
+    int r = -1;
+    __try { r = SendOne(s, k, nullptr); } __finally { *fee = was; }
+    return r;
 }
 // a string the game writes its reason in; its long text is the game's own allocation
 struct Reason {
@@ -1260,6 +1280,7 @@ int DeliverBody(uintptr_t s, const char* row, bool station, char* out, size_t n)
     int k = -1;
     const char* fallback = nullptr;
     bool atStation = false;
+    bool ownSteps = ref.seated;
     if (!ref.seated) {
         const uint32_t rva = net::SpawnBesideRva();
         if (!rva) { snprintf(out, n, "the game's delivery was not found on this build"); return -1; }
@@ -1274,8 +1295,14 @@ int DeliverBody(uintptr_t s, const char* row, bool station, char* out, size_t n)
         Reason why;
         k = ((NativeBesideFn)(g_ib + rva))(s, &r, &why.s, 0);
         if (k == -2) { snprintf(out, n, "asked the host for it"); return 1; }
-        if (k < 0) { why.Get(out, n, "the game would not deliver it"); return -1; }
-        if (nearPlayer) {
+        if (k < 0) {
+            // On foot the game also refuses when there is no free ground beside the forward station, however much
+            // there is around you. When its rules have nothing against the order, it is made and put near you here.
+            why.Get(out, n, "the game would not deliver it");
+            if (!nearPlayer || !g_recovery || Refuse(s, player, &g)) return -1;
+            Log("kit: %s: the game's order was refused (%s), trying near you", row, out);
+            ownSteps = true;
+        } else if (nearPlayer) {
             float x = 0, z = 0;
             alignas(32) double at[4] = {};             // the getter writes four
             const bool close = Mach(s, k) && SafeCentre(Mach(s, k), at) && std::hypot(at[0] - ref.x, at[2] - ref.z) <= kNearYou;
@@ -1291,7 +1318,8 @@ int DeliverBody(uintptr_t s, const char* row, bool station, char* out, size_t n)
             if (Mach(s, k) && SafeCentre(Mach(s, k), at) && std::hypot(at[0] - ref.x, at[2] - ref.z) > kNearYou)
                 fallback = "delivered at the station";
         }
-    } else {
+    }
+    if (ownSteps) {
         // from a seat the game only says "step out of the seat first": its own steps, put down beside your machine
         if (net::Online(s)) { snprintf(out, n, "get out of the machine first"); return -1; }
         if (const char* no = Refuse(s, player, &g)) { snprintf(out, n, "%s", no); return -1; }
@@ -1304,9 +1332,11 @@ int DeliverBody(uintptr_t s, const char* row, bool station, char* out, size_t n)
         if (!station && !nearby) atStation = PutAtStation(s, k, ref);
         Give(s, (uint64_t)k, player);
         if (!atStation && !nearby) {                                      // no ground for it: off the site again, nothing charged
-            SendOne(s, k, nullptr);
-            snprintf(out, n, "no flat, clear ground for it beside your machine");
-            return -1;
+            if (SendBackFree(s, k) >= 0) {
+                snprintf(out, n, "no flat, clear ground for it %s", ref.seated ? "beside your machine" : "near you");
+                return -1;
+            }
+            fallback = "no clear spot nearby, left where it was made"; // the game keeps it: yours, for its price
         }
         Charge(s, fee, &g);
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 4.1.9
+
+- "Bring to me" on foot in single player works when the forward station has no free ground beside it. The game refuses such an order, even in an open field. The loader now makes the delivery itself, for the same price and with the same vehicle limit, and puts the machine next to you. Reported by merkin333.
+- When there is no room near you either, F10 says so and nothing is charged. From a seat the game could bill a recovery fee there, that is fixed too.
+- Multiplayer and "At the station" are unchanged.
+- The first example in the docs names the current game builds.
+- Same game builds as 4.1.8, SDK v5 is unchanged.
+- Checked with a test of the refused order and at start-up on every supported build. We did not play it in a site.
+
 ## 4.1.8
 
 - Code mods can hook the camera and cab screen calls with `HookCall` while another mod uses the loader's `camera` or `cab_screen` event. Before, the loader refused that hook, so TrackIR Support did not work next to mods like an overhead camera. Reported by sturag. No change is needed in the mods.
