@@ -1338,10 +1338,8 @@ bool RelCall(std::uint32_t at, std::uint32_t want) {
     std::int32_t d; memcpy(&d, g_ib + at + 1, 4);
     return (std::uint32_t)(at + 5 + d) == want;
 }
-void MarkWaterBlock(const GridInfo& gi, int ix, int iz) {
+void MarkWaterBlock(std::uint32_t id) {
     if (!g_waterSync.on || !g_site || !net::Online(g_site) || !net::IsHost(g_site)) return;
-    std::uint32_t bw = (gi.w + 31) / 32;
-    std::uint32_t id = (std::uint32_t)(iz / 32) * bw + (std::uint32_t)(ix / 32);
     ULONGLONG now = GetTickCount64();
     std::lock_guard<std::mutex> lk(g_waterSync.lock);
     for (auto& b : g_waterSync.blocks) if (b.id == id) { ++b.revision; b.marked = now; return; }
@@ -1406,7 +1404,6 @@ void FindWaterSync() {
 bool WaterSessionRefused(const char* fn) {
     if (g_ss.online && !Online()) return false;                                   // single player
     if (g_ss.online && g_waterSync.on && IsHost()) return false;                  // the host, with the sender hooked
-    if (g_waterSync.on && net::IsHost(g_site)) return false;
     static std::vector<std::string> told;
     for (auto& t : told) if (t == fn) return true;
     told.push_back(fn);
@@ -1431,8 +1428,9 @@ bool WaterAt(double x, double z, double* depth) {
 }
 // add (or take) `amount` metres of water over every cell within `radius`; returns the cubic metres changed
 // (negative: taken). Each cell starts from what the game has queued for it, if anything, so two calls on the same
-// cell add up. A pond refills taken cells, so a repeated call is needed
-double WaterNow(double x, double z, double radius, double amount, bool add) {
+// cell add up. A pond refills taken cells, so a repeated call is needed. Every 32 x 32 block written to goes into
+// `touched`, also when the edit stops part way (the budget, or a fault)
+double WaterWrite(double x, double z, double radius, double amount, bool add, std::vector<std::uint32_t>* touched) {
     std::uintptr_t g; GridInfo gi; float* a;
     if (!g_setWater || !Grid(&g) || !ReadGrid(g, &gi) || !WaterArray(g, &a)) return 0;
     if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(radius) || !(radius > 0)) return 0;
@@ -1444,7 +1442,6 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
     int r = (int)std::ceil(radius / gi.cell);
     int cx = (int)std::floor(x / gi.cell) - gi.ox, cz = (int)std::floor(z / gi.cell) - gi.oz;
     double area = (double)gi.cell * gi.cell, total = 0;
-    std::uint32_t touched[16] = {}; int touchedN = 0;
     static bool told = false;
     for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
         int ix = cx + dx, iz = cz + dz;
@@ -1465,20 +1462,17 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
             double want = add ? (std::min)(now + amount, kWaterMax) : (std::max)(0.0, now - amount);
             if (std::fabs(want - now) < 1e-5) continue;
             set(g, idx, (float)want);
-            std::uint32_t bw = (gi.w + 31) / 32;
-            std::uint32_t block = (std::uint32_t)(iz / 32) * bw + (std::uint32_t)(ix / 32);
-            bool known = false;
-            for (int i = 0; i < touchedN; i++) if (touched[i] == block) { known = true; break; }
-            if (!known && touchedN < (int)(sizeof touched / sizeof *touched)) touched[touchedN++] = block;
+            std::uint32_t block = (std::uint32_t)(iz / 32) * ((gi.w + 31) / 32) + (std::uint32_t)(ix / 32);
+            if (std::find(touched->begin(), touched->end(), block) == touched->end()) touched->push_back(block);
             total += (want - now) * area;
         } __except (EXCEPTION_EXECUTE_HANDLER) { return total; }
     }
-    for (int i = 0; i < touchedN; i++) {
-        std::uint32_t block = touched[i];
-        int bx = (int)(block % ((gi.w + 31) / 32)) * 32;
-        int bz = (int)(block / ((gi.w + 31) / 32)) * 32;
-        MarkWaterBlock(gi, bx, bz);
-    }
+    return total;
+}
+double WaterNow(double x, double z, double radius, double amount, bool add) {
+    std::vector<std::uint32_t> touched;
+    double total = WaterWrite(x, z, radius, amount, add, &touched);
+    for (std::uint32_t block : touched) MarkWaterBlock(block);
     return total;
 }
 // change every cell within `radius` of (x, z): fn(height now, cell centre distance) -> new height; the top layer
@@ -1520,9 +1514,13 @@ void ApplyHeldEdits() {
     if ((g_held.empty() && g_heldWater.empty()) || GetTickCount64() - g_siteAt < 3000) return;
     auto todo = std::move(g_held); g_held.clear();
     auto water = std::move(g_heldWater); g_heldWater.clear();
+    std::size_t applied = todo.size();
     for (auto& e : todo) EditNow(e.x, e.z, e.r, e.a, e.shape, e.mat);
-    for (auto& e : water) WaterNow(e.x, e.z, e.r, e.a, e.add);
-    Log("luau: terrain: %zu edit(s) made while the site loaded, applied now", todo.size() + water.size());
+    // checked again: this game may not have been in its session yet when the edit was held
+    for (auto& e : water) if (!WaterSessionRefused(e.add ? "terrain.add_water" : "terrain.remove_water")) {
+        WaterNow(e.x, e.z, e.r, e.a, e.add); applied++;
+    }
+    if (applied) Log("luau: terrain: %zu edit(s) made while the site loaded, applied now", applied);
 }
 double EditNow(double x, double z, double radius, double amount, Shape shape, int material) {
     if (shape == Shape::WaterAdd || shape == Shape::WaterRemove) return WaterNow(x, z, radius, amount, shape == Shape::WaterAdd);
