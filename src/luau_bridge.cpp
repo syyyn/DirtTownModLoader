@@ -1954,6 +1954,9 @@ void Install(void* L) {
     SetFn(L, "terrain", "add_water", &TerrainAddWater);
     SetFn(L, "terrain", "remove_water", &TerrainRemoveWater);
     for (auto& f : fns) if (f.lib == "terrain") SetFn(L, "terrain", f.name.c_str(), f.fn);
+    // true when this game's water sender is hooked, so the host's add_water / remove_water reach the other players in a
+    // session (older loaders leave it nil). Set after the code mods' functions, so none can replace it
+    L_.pushboolean(L, g_waterSync.on); L_.setfield(L, -2, "session_water");
     L_.setfield(L, ML_LUA_GLOBALSINDEX, "terrain");
     L_.createtable(L, 0, 4);
     SetFn(L, "store", "get", &StoreGetL);
@@ -2000,6 +2003,7 @@ int ApiLuauFunction(const char* mod, const char* lib, const char* name, int (*fn
                                      "spawn", "key_held", "key_pressed", "show", "marker", "session", "is_host", "simulator", "simulated_here", "gauge", "stats", nullptr };
         for (int i = 0; own[i]; i++) if (!strcmp(name, own[i])) { Log("%s: LuauFunction loader.%s: the loader's own", m, name); return 0; }
     }
+    if (!strcmp(lib, "terrain") && !strcmp(name, "session_water")) { Log("%s: LuauFunction terrain.session_water: the loader's own", m); return 0; }
     if (!strcmp(lib, "world")) {
         static const char* own[] = { "tick", "weather", "machines", "find", "nearest", "info", "set_weather", "move", "money", "add_money", "remove", "jobs", "complete_job", "events", nullptr };
         for (int i = 0; own[i]; i++) if (!strcmp(name, own[i])) { Log("%s: LuauFunction world.%s: the loader's own", m, name); return 0; }

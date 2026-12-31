@@ -26,7 +26,7 @@ function render(dt)
         ax, az = p.x, p.z
         bx, bz = ax + (ax > 64 and -30 or 30), az
         cx, cz = ax, az + (az > 64 and -30 or 30)
-        log(string.format("spots A %.2f %.2f B %.2f %.2f C %.2f %.2f", ax, az, bx, bz, cx, cz))
+        log(string.format("spots A %.2f %.2f B %.2f %.2f C %.2f %.2f session_water %s", ax, az, bx, bz, cx, cz, tostring(terrain.session_water)))
     end
     if role == "host" then
         once("addA", 5, function() log("add A m3", terrain.add_water(ax, az, 6, 0.30)) end)
