@@ -17,7 +17,8 @@ Read from the exe (`d92831bb5c11`):
   the guest reports for a block differs from the host's (`0xb3d830`). With 0 it files it in the ground set (`+0x2a0`).
 - The game's water writer, which `terrain.add_water` and `remove_water` use, queues nothing. So a host's edit stayed on
   the host's game, and a guest's own edit was reported as different and replaced with the host's copy within 1 to 11 s
-  (runs 4 and 6). The two times the host's water did reach a guest (run 3, the check run) followed a guest report.
+  (seen in two-player runs before the fix). The two times the host's water did reach a guest in those runs followed a
+  guest report.
 
 ## The fix
 The loader hooks the scheduler's call to the sender. Just before the game sends to a guest, the loader puts each
@@ -60,8 +61,7 @@ within 0.0001 m over 73 readings.
 - Any game build other than `d92831bb5c11`: the loader checks the sender's bytes and leaves session edits off elsewhere.
 
 ## Test 3 (~23:49): test 2 again on the final build
-The same scripts on the build that also keeps edits off when the session flag is not found (`WaterSessionRefused` as
-committed). Every line of test 2 held: the host's add at A (34.05 m3), its remove (6.68 m3), the add at B and the suction
+The same scripts on a later build with a reworked `WaterSessionRefused`. Every line of test 2 held: the host's add at A (34.05 m3), its remove (6.68 m3), the add at B and the suction
 (600 calls, 7.414 m3); the guest's add at C refused with `terrain.add_water on a guest's game: not done, the host's game
 changes the water in a session (loader.is_host())`, C dry on both games. The guest had each change at its next reading
 (0.1672 m on both games at 6 s, 0.0000 on both at 16 s). Readings over 1 mm apart: the frame of each host edit, B at 21 s
