@@ -58,3 +58,12 @@ within 0.0001 m over 73 readings.
 - More than one guest, a guest that joins after the edits (the game's join sends the water as it is then), and
   edits larger than the 12 m radius one call may make.
 - Any game build other than `d92831bb5c11`: the loader checks the sender's bytes and leaves session edits off elsewhere.
+
+## Test 3 (~23:49): test 2 again on the final build
+The same scripts on the build that also keeps edits off when the session flag is not found (`WaterSessionRefused` as
+committed). Every line of test 2 held: the host's add at A (34.05 m3), its remove (6.68 m3), the add at B and the suction
+(600 calls, 7.414 m3); the guest's add at C refused with `terrain.add_water on a guest's game: not done, the host's game
+changes the water in a session (loader.is_host())`, C dry on both games. The guest had each change at its next reading
+(0.1672 m on both games at 6 s, 0.0000 on both at 16 s). Readings over 1 mm apart: the frame of each host edit, B at 21 s
+(0.1672 against 0.1694) and at 25 s, the first second of the suction. After 30 s the largest gap was 0.0001 m over 63
+readings.
