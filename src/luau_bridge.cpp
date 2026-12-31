@@ -1350,8 +1350,13 @@ void MarkWaterBlock(std::uint32_t id) {
 }
 std::vector<std::uint32_t> WaterBlocksForPeer(std::uintptr_t peer) {
     std::vector<std::uint32_t> out;
-    if (!peer || !g_site || !net::Online(g_site) || !net::IsHost(g_site)) return out;
+    std::uintptr_t g; GridInfo gi;
+    if (!peer || !g_site || !net::Online(g_site) || !net::IsHost(g_site) || !Grid(&g) || !ReadGrid(g, &gi)) return out;
+    std::uint32_t count = ((gi.w + 31) / 32) * ((gi.h + 31) / 32);
     std::lock_guard<std::mutex> lk(g_waterSync.lock);
+    // a new site at the old one's address goes unnoticed (SetSite), and the game does not check a block's number:
+    // one left over from a bigger site must not reach it
+    std::erase_if(g_waterSync.blocks, [count](const WaterSyncBlock& b) { return b.id >= count; });
     ULONGLONG now = GetTickCount64();
     for (auto it = g_waterSync.blocks.begin(); it != g_waterSync.blocks.end();) {
         if (it->batch == it->revision && now - it->batchAt > 1500) { it = g_waterSync.blocks.erase(it); continue; }
