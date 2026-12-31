@@ -67,3 +67,10 @@ changes the water in a session (loader.is_host())`, C dry on both games. The gue
 (0.1672 m on both games at 6 s, 0.0000 on both at 16 s). Readings over 1 mm apart: the frame of each host edit, B at 21 s
 (0.1672 against 0.1694) and at 25 s, the first second of the suction. After 30 s the largest gap was 0.0001 m over 63
 readings.
+
+## Test 4 (Dec 31, ~00:09): `terrain.session_water`
+The same scripts on the build that adds `terrain.session_water`, with the render script logging it at start. Both games
+read `session_water true` (the guest too, as documented: its edits still do nothing, so a script also checks
+`loader.is_host()`). The rest repeated test 3: the host's add at A (34.05 m3) and remove (6.68 m3), the add at B and the
+suction (600 calls, 7.415 m3); the guest's add at C refused (0 m3) and C dry on both games; after 30 s the largest gap
+between the games was 0.0001 m over 51 readings.
