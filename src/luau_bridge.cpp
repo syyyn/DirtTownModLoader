@@ -1304,18 +1304,18 @@ bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return false;
 }
-// water edits are off in a multiplayer session: tried on d92831bb5c11, a change the host's script queued was gone two
-// seconds later on the host's own game and never reached the other player, so a session handles water some other
-// way. Also off when this build's session flag was not found, since a session could not be told apart
-bool WaterSessionOff() { return !g_ss.online || Online(); }
-bool WaterSessionRefused(const char* fn) {
-    if (!WaterSessionOff()) return false;
+// water edits in a multiplayer session, on every game, host and guests: an edit changes this game's water only. Tried
+// on d92831bb5c11 with a Windows host and a Proton guest (four runs): the game does not send a host's water edit to
+// a guest who is in the session (a joiner gets the water as it is then), and the host's game now and then replaces
+// a guest's water with its own, which undid an edit made on the guest's game alone after 11 s. The same edit made on
+// every game stays in step (within 2.4 mm over 3 minutes, removes included, and an edit made 5 s late converged), so
+// a script makes it on every game. Told once a call in the log
+void WaterSessionNote(const char* fn) {
+    if (!Online()) return;
     static std::vector<std::string> told;
-    for (auto& t : told) if (t == fn) return true;
+    for (auto& t : told) if (t == fn) return;
     told.push_back(fn);
-    Log("luau: %s: not done, water edits only work in single player for now%s", fn,
-        g_ss.online ? "" : " (this game's session flag was not found)");
-    return true;
+    Log("luau: %s in a session: changes this game's water only; make the same edit on every game (docs/LUAU.md, Multiplayer)", fn);
 }
 // the water over one cell, in metres, with a change the game has queued but not applied yet; false when
 // unsupported or the point is off the grid
@@ -1336,7 +1336,7 @@ bool WaterAt(double x, double z, double* depth) {
 // cell add up. A pond refills taken cells, so a repeated call is needed
 double WaterNow(double x, double z, double radius, double amount, bool add) {
     std::uintptr_t g; GridInfo gi; float* a;
-    if (!g_setWater || WaterSessionOff() || !Grid(&g) || !ReadGrid(g, &gi) || !WaterArray(g, &a)) return 0;
+    if (!g_setWater || !Grid(&g) || !ReadGrid(g, &gi) || !WaterArray(g, &a)) return 0;
     if (!std::isfinite(x) || !std::isfinite(z) || !std::isfinite(radius) || !(radius > 0)) return 0;
     if (!(amount > 0) || !std::isfinite(amount)) return 0;
     if (radius > 12) radius = 12;
@@ -1487,12 +1487,12 @@ int TerrainWater(void* L) {
 // number for both); 0 when unsupported. Water flows: a taken-from cell is refilled by its neighbours within a few
 // steps, so remove_water in a pond has to be repeated and only part of what it counts stays away
 int TerrainAddWater(void* L) {
-    if (WaterSessionRefused("terrain.add_water") || GuestRefused("terrain.add_water")) { L_.pushnumber(L, 0); return 1; }
+    WaterSessionNote("terrain.add_water");
     L_.pushnumber(L, EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::WaterAdd, -1));
     return 1;
 }
 int TerrainRemoveWater(void* L) {
-    if (WaterSessionRefused("terrain.remove_water") || GuestRefused("terrain.remove_water")) { L_.pushnumber(L, 0); return 1; }
+    WaterSessionNote("terrain.remove_water");
     L_.pushnumber(L, -EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::WaterRemove, -1));
     return 1;
 }
