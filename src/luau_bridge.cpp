@@ -1304,18 +1304,116 @@ bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
     return false;
 }
-// water edits in a multiplayer session, on every game, host and guests: an edit changes this game's water only. Tried
-// on d92831bb5c11 with a Windows host and a Proton guest (four runs): the game does not send a host's water edit to
-// a guest who is in the session (a joiner gets the water as it is then), and the host's game now and then replaces
-// a guest's water with its own, which undid an edit made on the guest's game alone after 11 s. The same edit made on
-// every game stays in step (within 2.4 mm over 3 minutes, removes included, and an edit made 5 s late converged), so
-// a script makes it on every game. Told once a call in the log
-void WaterSessionNote(const char* fn) {
-    if (!Online()) return;
+// Water in a multiplayer session (d92831bb5c11). The host's game sends a guest a block of water (32 x 32 cells, 1024
+// floats, Deflated, in its host-only `water` frame, kind 0x14) only for blocks in that guest's send queue, and a
+// block gets there only when the guest reports its water there as different from the host's. The water writer the
+// loader uses queues nothing, so a host's edit stayed on the host's game, and a guest's own edit was undone when
+// its report brought the host's copy back. The game's scheduler calls the per-guest sender (net, site, guest, 1);
+// the loader hooks that call and, just before it, puts the blocks it changed into that guest's queue through the
+// game's own queue routine, with the flag the game itself passes for a water mismatch (it files the block in the
+// guest's water set, +0x2C0, rather than its ground set, +0x2A0). The game then collects, packs and sends the
+// blocks as usual; the loader builds no frame and touches no queue itself. A changed block is offered for 1.5 s,
+// once to each guest per 100 ms batch, so a script that writes the same block every frame sends it at most ten
+// times a second. Tested on d92831bb5c11 (Windows host, Proton guest): the guest had the host's water within a
+// second, adds, removes and a suction every frame alike, and the two games then read the same to 0.1 mm.
+using WaterSenderFn = void (*)(std::uintptr_t net, std::uintptr_t site, std::uintptr_t peer, std::uint32_t full);
+using WaterQueueFn = int (*)(std::uintptr_t net, std::uintptr_t site, std::uintptr_t peer, std::uint32_t block, int flagged);
+struct WaterSyncBlock {
+    std::uint32_t id = 0;
+    std::uint64_t revision = 0, batch = 0;
+    ULONGLONG marked = 0, batchAt = 0;
+    std::vector<std::uintptr_t> peers;
+};
+struct WaterSync {
+    bool on = false;
+    std::uint32_t call = 0, senderAt = 0, queueAt = 0;
+    WaterSenderFn sender = nullptr;
+    WaterQueueFn queue = nullptr;
+    std::mutex lock;
+    std::vector<WaterSyncBlock> blocks;
+} g_waterSync;
+
+bool RelCall(std::uint32_t at, std::uint32_t want) {
+    if (at + 5 > g_textHi || g_ib[at] != 0xE8) return false;
+    std::int32_t d; memcpy(&d, g_ib + at + 1, 4);
+    return (std::uint32_t)(at + 5 + d) == want;
+}
+void MarkWaterBlock(const GridInfo& gi, int ix, int iz) {
+    if (!g_waterSync.on || !g_site || !net::Online(g_site) || !net::IsHost(g_site)) return;
+    std::uint32_t bw = (gi.w + 31) / 32;
+    std::uint32_t id = (std::uint32_t)(iz / 32) * bw + (std::uint32_t)(ix / 32);
+    ULONGLONG now = GetTickCount64();
+    std::lock_guard<std::mutex> lk(g_waterSync.lock);
+    for (auto& b : g_waterSync.blocks) if (b.id == id) { ++b.revision; b.marked = now; return; }
+    g_waterSync.blocks.push_back({ id, 1, 0, now, 0, {} });
+}
+std::vector<std::uint32_t> WaterBlocksForPeer(std::uintptr_t peer) {
+    std::vector<std::uint32_t> out;
+    if (!peer || !g_site || !net::Online(g_site) || !net::IsHost(g_site)) return out;
+    ULONGLONG now = GetTickCount64();
+    std::lock_guard<std::mutex> lk(g_waterSync.lock);
+    for (auto it = g_waterSync.blocks.begin(); it != g_waterSync.blocks.end();) {
+        if (now - it->marked > 1500) { it = g_waterSync.blocks.erase(it); continue; }
+        if (it->batch != it->revision && now - it->batchAt >= 100) {
+            it->batch = it->revision; it->batchAt = now; it->peers.clear();
+        }
+        if (it->batch == it->revision && std::find(it->peers.begin(), it->peers.end(), peer) == it->peers.end()) {
+            it->peers.push_back(peer); out.push_back(it->id);
+        }
+        ++it;
+    }
+    return out;
+}
+bool QueueWaterBlock(std::uintptr_t net, std::uintptr_t site, std::uintptr_t peer, std::uint32_t block) {
+    __try { g_waterSync.queue(net, site, peer, block, 1); return true; }
+    __except (EXCEPTION_EXECUTE_HANDLER) { return false; }
+}
+void WaterSender(std::uintptr_t net, std::uintptr_t site, std::uintptr_t peer, std::uint32_t full) {
+    if (g_waterSync.on && site == g_site) {
+        for (std::uint32_t block : WaterBlocksForPeer(peer)) if (!QueueWaterBlock(net, site, peer, block)) {
+            Log("luau: terrain water sync: fault while queuing block %u; sync is off", block); g_waterSync.on = false; break;
+        }
+    }
+    if (g_waterSync.sender) g_waterSync.sender(net, site, peer, full);
+}
+// This is deliberately build-specific until another game build's sender and queue have been independently checked.
+// sender: checks allowed kind 0x14 and writes the kind (mov byte [rsi+rbp], 0x14 at +0x2D5); queue: the peer's
+// block queue helper, whose set flag picks the water set at +0x2c0; call: scheduler -> sender with (net, site, peer, 1).
+void FindWaterSync() {
+    { std::lock_guard<std::mutex> lk(g_waterSync.lock);
+      g_waterSync.on = false; g_waterSync.call = g_waterSync.senderAt = g_waterSync.queueAt = 0;
+      g_waterSync.sender = nullptr; g_waterSync.queue = nullptr; g_waterSync.blocks.clear(); }
+    if (!g_setWater || !g_api || !g_api->game_id || strcmp(g_api->game_id, "d92831bb5c11")) return;
+    constexpr std::uint32_t kCall = 0xB73A8F, kSender = 0xB426B0, kQueue = 0xB3D150;
+    static const std::uint8_t senderPro[] = { 0x41,0x57,0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x81,0xEC,0x78,0x02,0x00,0x00 };
+    static const std::uint8_t queuePro[] = { 0x41,0x56,0x41,0x55,0x41,0x54,0x55,0x57,0x56,0x53,0x48,0x83,0xEC,0x30 };
+    bool good = g_textHi > kCall + 5 && RelCall(kCall, kSender) && !memcmp(g_ib + kSender, senderPro, sizeof senderPro) &&
+        !memcmp(g_ib + kSender + 0x4E, "\xA9\x00\x00\x10\x00", 5) && !memcmp(g_ib + kSender + 0x2D5, "\xC6\x04\x2E\x14", 4) &&
+        !memcmp(g_ib + kQueue, queuePro, sizeof queuePro) && !memcmp(g_ib + kQueue + 0x37, "\x4C\x8D\xB6\xC0\x02\x00\x00", 7);
+    if (!good) { Log("luau: terrain water sync: this game's sender was not what was checked; session water edits stay off"); return; }
+    void* orig = nullptr;
+    if (!g_api->HookCall("mod_loader", kCall, kSender, (void*)&WaterSender, &orig) || !orig) {
+        Log("luau: terrain water sync: could not hook the host sender; session water edits stay off"); return;
+    }
+    g_waterSync.call = kCall; g_waterSync.senderAt = kSender; g_waterSync.queueAt = kQueue;
+    g_waterSync.sender = (WaterSenderFn)orig; g_waterSync.queue = (WaterQueueFn)(Base() + kQueue); g_waterSync.on = true;
+    Log("luau: terrain water sync: host sender game+0x%X, queue game+0x%X, 32x32 water blocks on", kSender, kQueue);
+}
+// In a session water edits are the host's: the loader sends them to the guests (above). A guest's own edit is not
+// made: the host's game would put its own water back over it, and an edit made on every game counts twice when
+// the host's copy reaches a guest before that guest's own edit. Off as well when this build's session flag was not
+// found (a session could not be told apart) or the sender was not found. Told once a call in the log.
+bool WaterSessionRefused(const char* fn) {
+    if (g_ss.online && !Online()) return false;                                   // single player
+    if (g_ss.online && g_waterSync.on && IsHost()) return false;                  // the host, with the sender hooked
+    if (g_waterSync.on && net::IsHost(g_site)) return false;
     static std::vector<std::string> told;
-    for (auto& t : told) if (t == fn) return;
+    for (auto& t : told) if (t == fn) return true;
     told.push_back(fn);
-    Log("luau: %s in a session: changes this game's water only; make the same edit on every game (docs/LUAU.md, Multiplayer)", fn);
+    if (!g_ss.online) Log("luau: %s: not done, this game's session flag was not found", fn);
+    else if (!g_waterSync.on) Log("luau: %s: not done in a session, the loader did not find this game's water sender", fn);
+    else Log("luau: %s on a guest's game: not done, the host's game changes the water in a session (loader.is_host())", fn);
+    return true;
 }
 // the water over one cell, in metres, with a change the game has queued but not applied yet; false when
 // unsupported or the point is off the grid
@@ -1346,6 +1444,7 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
     int r = (int)std::ceil(radius / gi.cell);
     int cx = (int)std::floor(x / gi.cell) - gi.ox, cz = (int)std::floor(z / gi.cell) - gi.oz;
     double area = (double)gi.cell * gi.cell, total = 0;
+    std::uint32_t touched[16] = {}; int touchedN = 0;
     static bool told = false;
     for (int dz = -r; dz <= r; dz++) for (int dx = -r; dx <= r; dx++) {
         int ix = cx + dx, iz = cz + dz;
@@ -1366,8 +1465,19 @@ double WaterNow(double x, double z, double radius, double amount, bool add) {
             double want = add ? (std::min)(now + amount, kWaterMax) : (std::max)(0.0, now - amount);
             if (std::fabs(want - now) < 1e-5) continue;
             set(g, idx, (float)want);
+            std::uint32_t bw = (gi.w + 31) / 32;
+            std::uint32_t block = (std::uint32_t)(iz / 32) * bw + (std::uint32_t)(ix / 32);
+            bool known = false;
+            for (int i = 0; i < touchedN; i++) if (touched[i] == block) { known = true; break; }
+            if (!known && touchedN < (int)(sizeof touched / sizeof *touched)) touched[touchedN++] = block;
             total += (want - now) * area;
         } __except (EXCEPTION_EXECUTE_HANDLER) { return total; }
+    }
+    for (int i = 0; i < touchedN; i++) {
+        std::uint32_t block = touched[i];
+        int bx = (int)(block % ((gi.w + 31) / 32)) * 32;
+        int bz = (int)(block / ((gi.w + 31) / 32)) * 32;
+        MarkWaterBlock(gi, bx, bz);
     }
     return total;
 }
@@ -1487,12 +1597,12 @@ int TerrainWater(void* L) {
 // number for both); 0 when unsupported. Water flows: a taken-from cell is refilled by its neighbours within a few
 // steps, so remove_water in a pond has to be repeated and only part of what it counts stays away
 int TerrainAddWater(void* L) {
-    WaterSessionNote("terrain.add_water");
+    if (WaterSessionRefused("terrain.add_water")) { L_.pushnumber(L, 0); return 1; }
     L_.pushnumber(L, EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::WaterAdd, -1));
     return 1;
 }
 int TerrainRemoveWater(void* L) {
-    WaterSessionNote("terrain.remove_water");
+    if (WaterSessionRefused("terrain.remove_water")) { L_.pushnumber(L, 0); return 1; }
     L_.pushnumber(L, -EditGround(L_.checknumber(L, 1), L_.checknumber(L, 2), L_.checknumber(L, 3), L_.checknumber(L, 4), Shape::WaterRemove, -1));
     return 1;
 }
@@ -1946,10 +2056,11 @@ std::uint32_t SpawnBesideRva() { return g_ss.spawnBeside; }
 }  // namespace net
 
 namespace luau {
+void ClearWaterSyncBlocks() { std::lock_guard<std::mutex> lk(g_waterSync.lock); g_waterSync.blocks.clear(); }
 void SetSite(std::uintptr_t site) {
     bool changed = site != g_site;
     if (!g_ready) { g_site = site; return; }
-    if (changed) { g_wh = {}; g_held.clear(); g_heldWater.clear(); g_siteAt = GetTickCount64(); }
+    if (changed) { g_wh = {}; g_held.clear(); g_heldWater.clear(); ClearWaterSyncBlocks(); g_siteAt = GetTickCount64(); }
     g_site = site;
     if (site) {   // the pace of the simulation (loader.stats)
         double ms = NowMs();
@@ -2180,6 +2291,7 @@ bool Init(std::uint8_t* game, void (*log)(const char*, ...), const MLApi* api) {
     FindTerrain();
     FindTerrainEdit();
     FindWater();
+    FindWaterSync();
     FindJobs();
     {   std::uint32_t l = LeaOfPrefix("mission: task %u, %s, done by player"), b = 0, e = 0;
         if (l && FuncOf(l, &b, &e)) {
