@@ -2,7 +2,7 @@
 Host: Windows. Guest: Linux/Proton. Both: probe loader `3E1C69B91B9AB376`, `water_probe.txt` present. Scripts v4
 . Site `flat_test` (flat, 128 x 128 m). The guest joined, then the host spawned the test machine, put
 down at (66.3, 75.5) at host tick 53369. The guest stayed about 616 s, the host 700 s.
-Scripts: `water_probe.luau` and `water_probe_render.luau` in this folder. Logs: both games' `mods\modloader.log`, the host's game log. The raw logs stay with the testers (they hold local paths and Steam IDs). The figures come from `python compare4.py HOST_LOG GUEST_LOG HOST_GAME_LOG`.
+Scripts: `run4/`. Logs: both games' `mods\modloader.log`, the host's game log. The raw logs stay with the testers (they hold local paths and Steam IDs). The figures come from `python run4\compare4.py HOST_LOG GUEST_LOG HOST_GAME_LOG`.
 
 Question: what makes a host-only water edit reach a guest? Run 3 saw one arrive about 50 s after the edit, 14 s after
 an autosave. Each edit is 0.30 m over a 6 m circle, made by the render script, far from the machine and the players.

@@ -11,7 +11,8 @@ import tempfile
 import time
 from pathlib import Path
 
-from uncached import read_uncached
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))   # uncached.py
+from uncached import read_uncached  # noqa: E402
 
 HOST = Path(r"C:\Program Files (x86)\Steam\steamapps\common\Dirt Town\mods\modloader.log")
 # the guest's game folder over the network: set DT_GUEST_LOG to its mods\modloader.log
