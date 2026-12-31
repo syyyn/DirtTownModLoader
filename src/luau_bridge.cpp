@@ -1312,10 +1312,11 @@ bool WaterPending(std::uintptr_t g, std::uint32_t cell, float* depth) {
 // the loader hooks that call and, just before it, puts the blocks it changed into that guest's queue through the
 // game's own queue routine, with the flag the game itself passes for a water mismatch (it files the block in the
 // guest's water set, +0x2C0, rather than its ground set, +0x2A0). The game then collects, packs and sends the
-// blocks as usual; the loader builds no frame and touches no queue itself. A changed block is offered for 1.5 s,
-// once to each guest per 100 ms batch, so a script that writes the same block every frame sends it at most ten
-// times a second. Tested on d92831bb5c11 (Windows host, Proton guest): the guest had the host's water within a
-// second, adds, removes and a suction every frame alike, and the two games then read the same to 0.1 mm.
+// blocks as usual; the loader builds no frame and touches no queue itself. A changed block is kept until it has been
+// offered (so a hang right after an edit does not lose it) and for 1.5 s from then, once to each guest per 100 ms
+// batch, so a script that writes the same block every frame sends it at most ten times a second. Tested on
+// d92831bb5c11 (Windows host, Proton guest): the guest had the host's water within a second, adds, removes and a
+// suction every frame alike, and the two games then read the same to 0.1 mm.
 using WaterSenderFn = void (*)(std::uintptr_t net, std::uintptr_t site, std::uintptr_t peer, std::uint32_t full);
 using WaterQueueFn = int (*)(std::uintptr_t net, std::uintptr_t site, std::uintptr_t peer, std::uint32_t block, int flagged);
 struct WaterSyncBlock {
@@ -1340,18 +1341,20 @@ bool RelCall(std::uint32_t at, std::uint32_t want) {
 }
 void MarkWaterBlock(std::uint32_t id) {
     if (!g_waterSync.on || !g_site || !net::Online(g_site) || !net::IsHost(g_site)) return;
-    ULONGLONG now = GetTickCount64();
     std::lock_guard<std::mutex> lk(g_waterSync.lock);
+    ULONGLONG now = GetTickCount64();
+    // a host alone never runs the sender, so blocks nobody was offered are cleared here, long after any hang
+    std::erase_if(g_waterSync.blocks, [now](const WaterSyncBlock& b) { return now - b.marked > 60000; });
     for (auto& b : g_waterSync.blocks) if (b.id == id) { ++b.revision; b.marked = now; return; }
     g_waterSync.blocks.push_back({ id, 1, 0, now, 0, {} });
 }
 std::vector<std::uint32_t> WaterBlocksForPeer(std::uintptr_t peer) {
     std::vector<std::uint32_t> out;
     if (!peer || !g_site || !net::Online(g_site) || !net::IsHost(g_site)) return out;
-    ULONGLONG now = GetTickCount64();
     std::lock_guard<std::mutex> lk(g_waterSync.lock);
+    ULONGLONG now = GetTickCount64();
     for (auto it = g_waterSync.blocks.begin(); it != g_waterSync.blocks.end();) {
-        if (now - it->marked > 1500) { it = g_waterSync.blocks.erase(it); continue; }
+        if (it->batch == it->revision && now - it->batchAt > 1500) { it = g_waterSync.blocks.erase(it); continue; }
         if (it->batch != it->revision && now - it->batchAt >= 100) {
             it->batch = it->revision; it->batchAt = now; it->peers.clear();
         }
